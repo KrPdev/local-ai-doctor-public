@@ -4,17 +4,17 @@
 
 **Vérifie si une API d’IA locale répond et liste le modèle attendu.** Doctor contrôle une adresse depuis le contexte Windows ou WSL où il s’exécute. Il n’envoie pas de prompt et ne génère pas de texte.
 
-Préversion privée · `0.3.0a5`
+Préversion publique · `0.3.0a5`
 
 ## Démarrer sous Windows
 
-Pour le ZIP **system-runtime**, vérifie d’abord les [prérequis](WINDOWS_RUNTIME.md#fran%C3%A7ais) : Windows 10/11 x64 et le runtime Microsoft Visual C++ v14 x64 installé séparément. Pas besoin d’installer Python.
+Télécharge le **ZIP Windows x64** sur la [page de la version v0.3.0a5](https://github.com/Kripto156/local-ai-doctor-public/releases/tag/v0.3.0a5). Doctor nécessite Windows 10/11 x64. Si le **redistribuable Microsoft Visual C++ v14 (x64)** n’est pas déjà installé, installe-le séparément depuis [Microsoft Learn](https://learn.microsoft.com/fr-fr/cpp/windows/latest-supported-vc-redist). Consulte les [prérequis Windows](WINDOWS_RUNTIME.md#fran%C3%A7ais) pour les détails. Pas besoin d’installer Python.
 
-1. Dans l’Explorateur, clique sur **Extraire tout** pour décompresser l’archive portable Windows x64 dans un nouveau dossier. Ouvre **LocalAIDoctor** et double-clique sur **LocalAIDoctor.exe**. Garde le dossier **`_internal`** à côté de l’EXE. Le portable ne nécessite pas d’installer Python séparément.
+1. Dans l’Explorateur, clique sur **Extraire tout** pour décompresser l’archive portable Windows x64 dans un nouveau dossier. Ouvre **LocalAIDoctor** et double-clique sur **LocalAIDoctor.exe**. Garde le dossier **`_internal`** à côté de l’EXE.
 2. Au premier lancement, la fenêtre est en **anglais** par défaut. Choisis **Français** dans le sélecteur pour changer de langue.
 3. Choisis ton moteur ou saisis l’adresse de son API locale. Clique sur **Voir les modèles**, puis choisis ou saisis l’identifiant exact du modèle et clique sur **Diagnostiquer**. Tu peux découvrir la fenêtre sans démarrer de moteur. Si Ollama tourne déjà sans modèle téléchargé, un catalogue vide est normal et suffit à vérifier la connexion. Pour contrôler un identifiant exact, il faut un modèle déjà listé ; inutile de télécharger ou de lancer un gros modèle pour le test de connexion.
 
-L’archive privée n’est pas signée. Compare son SHA-256 à l’empreinte fournie avec le ZIP. Si Windows ou l’antivirus bloque le programme, garde les protections en place et signale le message. **LocalAIDoctor.exe** ouvre Doctor ; ce n’est pas le lanceur de ton moteur.
+L’exécutable n’est pas signé : Windows SmartScreen peut afficher un avertissement. Compare le SHA-256 du ZIP à l’empreinte indiquée sur la page de publication avant de l’ouvrir. Si SmartScreen ou l’antivirus le bloque, laisse les protections actives et signale le message exact. **LocalAIDoctor.exe** ouvre Doctor ; ce n’est pas le lanceur de ton moteur.
 
 ## Comprendre le résultat
 
@@ -51,10 +51,10 @@ La ligne de commande s’affiche en anglais par défaut. Ajoute `--lang fr` avan
 
 - Depuis les sources, lance `python3 -m unittest discover -s tests -v` ou utilise `py -3` sous Windows. La démo est fictive. Le test masqué de construction du portable, l’ouverture visible sur un PC Windows et l’ouverture indépendante sur un PC Windows sans Python sont des vérifications distinctes. Le contrôle d’une API réelle est encore un autre test. Voir la [checklist de test](TESTER_CHECKLIST.md).
 - Aucun compte, télémétrie, balayage réseau ni point d’accès distant n’est nécessaire. Un contrôle contacte uniquement l’adresse de boucle locale choisie ; la recherche de lanceurs reste locale. Le chemin d’un favori est stocké sur ton appareil seulement si tu l’enregistres explicitement. Tu peux le retirer depuis la fenêtre. Relis les rapports avant de les partager : ils peuvent contenir des empreintes stables, qui ne sont pas des identifiants anonymes.
-- Pour refaire le build, voir [le script Windows](tools/build_windows.py) et [les empreintes des dépendances verrouillées](tools/requirements-windows-build.txt). Sur Windows x64 avec la distribution officielle CPython 3.13.4 x64 vérifiée et son Tk : `py -3 tools/build_windows.py --output-dir ..\local-ai-doctor-build`. Ajoute `--wheelhouse CHEMIN` si tu as déjà les roues exactes du verrou et souhaites un build hors ligne. Cette préversion reste privée ; aucune publication n’a été annoncée.
+- Pour refaire le build, voir [le script Windows](tools/build_windows.py) et [les empreintes des dépendances verrouillées](tools/requirements-windows-build.txt). Sur Windows x64 avec la distribution officielle CPython 3.13.4 x64 vérifiée et son Tk : `py -3 tools/build_windows.py --output-dir ..\local-ai-doctor-build`. Ajoute `--wheelhouse CHEMIN` si tu as déjà les roues exactes du verrou et souhaites un build hors ligne.
 
 ## Licence
 
 Local AI Doctor est sous [licence MIT](LICENSE). La version portable Windows conserve les [notices des dépendances](THIRD_PARTY_NOTICES.md) séparément.
 
-Pour une future version publique Windows, voir le [guide de signature Authenticode](WINDOWS_SIGNING.md) (en anglais). La préversion privée actuelle reste non signée.
+Pour la procédure de signature des prochaines versions Windows, consulte le [guide Authenticode](WINDOWS_SIGNING.md) (en anglais). Cette préversion reste non signée.

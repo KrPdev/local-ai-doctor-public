@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "local-ai-doctor"
+version = "0.3.0a5"
+description = "One-shot diagnostic for a configured local model API."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+local-ai-doctor = "local_ai_doctor.__main__:main"
+
+[tool.setuptools]
+packages = ["local_ai_doctor"]
+include-package-data = false

@@ -1,0 +1,12 @@
+{
+  "result_version": 1,
+  "mode": "demo",
+  "context": null,
+  "status": "ok",
+  "duration_ms": 42,
+  "http_status": 200,
+  "network_used": false,
+  "detail": "Synthetic example only; no request was made.",
+  "endpoint_fingerprint": null,
+  "expected_model_fingerprint": null
+}

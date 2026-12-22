@@ -1,0 +1,25 @@
+# Private per-machine inputs
+.env
+.env.*
+config.local.json
+*.local.json
+*.local.jsonl
+*.log
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+private/
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

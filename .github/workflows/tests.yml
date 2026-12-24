@@ -20,7 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        # ubuntu-latest (26.04) no longer offers Python 3.9.
+        os: [windows-latest, ubuntu-24.04]
         python: ["3.9", "3.13"]
     steps:
       # Actions are pinned to a commit, because a tag can be moved.

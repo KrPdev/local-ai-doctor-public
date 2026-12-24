@@ -11,12 +11,11 @@ import time
 
 from . import __version__
 from .cli_text import DEFAULT_LANGUAGE, FR_COMPARE_ACTIONS, LANGUAGES, TEXT, language_from_argv
-from .probe import inspect_endpoint
+from .probe import _MODEL as SAFE_MODEL, inspect_endpoint, tidy_endpoint
 
 
 MAX_CONFIG_BYTES = 16 * 1024
 SUPPORTED_CONTEXTS = ("windows", "wsl")
-SAFE_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}\Z")
 FINGERPRINT = re.compile(r"[0-9a-f]{64}\Z")
 DETAILS = TEXT[DEFAULT_LANGUAGE]["statuses"]
 RESULT_KEYS = {
@@ -28,8 +27,9 @@ RESULT_KEYS = {
 class InvalidInput(ValueError):
     """Malformed or inaccessible explicit input, with an optional safe context."""
 
-    def __init__(self, *, context=None):
+    def __init__(self, *, context=None, reason=None):
         super().__init__()
+        self.reason = reason
         self.context = context if type(context) is str and context in SUPPORTED_CONTEXTS else None
 
 
@@ -104,15 +104,15 @@ def _load_check_config(path):
         raise InvalidInput(context=context)
     if not set(endpoint) <= {"url", "expected_model", "timeout_ms"}:
         raise InvalidInput(context=context)
-    url = endpoint["url"]
+    url = tidy_endpoint(endpoint["url"])
     model = endpoint["expected_model"]
     delay = endpoint.get("timeout_ms", 1500)
     if not isinstance(url, str) or not 1 <= len(url) <= 1024:
-        raise InvalidInput(context=context)
+        raise InvalidInput(context=context, reason="invalid_address")
     if not isinstance(model, str) or SAFE_MODEL.fullmatch(model) is None:
-        raise InvalidInput(context=context)
+        raise InvalidInput(context=context, reason="invalid_model")
     if type(delay) is not int or not 100 <= delay <= 5000:
-        raise InvalidInput(context=context)
+        raise InvalidInput(context=context, reason="invalid_timeout")
     return context, url, model, delay / 1000
 
 
@@ -132,8 +132,8 @@ def _check_result(status, *, context=None, duration_ms=None, endpoint=None, expe
             detail = text["http_unknown"]
         else:
             detail = text["http"].get(http_status, detail)
-            if isinstance(reason, str):
-                detail = text["reasons"].get(reason, detail)
+    if isinstance(reason, str) and (http_status is not None or status in ("unreachable", "invalid_config")):
+        detail = text["reasons"].get(reason, detail)
     return {
         "result_version": 1,
         "mode": "check",
@@ -152,12 +152,12 @@ def _run_check(path, language=DEFAULT_LANGUAGE):
     try:
         context, url, expected_model, timeout = _load_check_config(path)
     except InvalidInput as error:
-        return _check_result("invalid_config", context=error.context, language=language)
+        return _check_result("invalid_config", context=error.context, reason=error.reason, language=language)
     started = time.monotonic()
     probe = inspect_endpoint(url, expected_model, timeout=timeout)
     status = probe["status"]
     if status == "invalid_config":
-        return _check_result(status, context=context, language=language)
+        return _check_result(status, context=context, reason=probe.get("reason"), language=language)
     return _check_result(
         status, context=context, duration_ms=int((time.monotonic() - started) * 1000),
         endpoint=probe.get("endpoint"), expected_model=expected_model,
@@ -340,7 +340,9 @@ def main(argv=None):
         except InvalidInput:
             print(text["invalid_report"], file=sys.stderr)
             return 2
-        print(render_report({**snapshot, "language": language}))
+        # Character references keep the page intact through any console code page or shell redirection.
+        page = render_report({**snapshot, "language": language})
+        print(page.encode("ascii", "xmlcharrefreplace").decode("ascii"))
         return 0
     if args.command == "compare":
         from .compare import compare_snapshots

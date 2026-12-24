@@ -135,7 +135,7 @@ class SystemRuntimeBuildTests(unittest.TestCase):
                 ui=(SimpleNamespace(Tk=lambda:window_root),)
                 with mk.patch.object(sys,'argv',['doctor.exe',argument]), \
                      mk.patch.object(e,'_load_tk',return_value=ui), \
-                     mk.patch.object(e,'DoctorWindow',return_value=app), \
+                     mk.patch.object(e,'open_window',return_value=app), \
                      mk.patch.object(e,'_windows_system_runtime_loaded',return_value=runtime) as check_runtime:
                     self.assertEqual(e.main(),result)
                     window_root.withdraw.assert_called_once()

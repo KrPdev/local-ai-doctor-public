@@ -6,12 +6,15 @@ import io
 import json
 import re
 import socket
+import struct
+import sys
 import time
 from typing import NamedTuple, Optional
 
 
 _ENDPOINT = re.compile(r"http://(127\.0\.0\.1|localhost|\[::1\]):([0-9]{1,5})/v1")
-_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}")
+# "@" marks a quantization variant in LM Studio (model@q4_k_m); "+" joins adapters.
+_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}")
 _MAX_TIMEOUT = 5.0
 _MAX_BODY = 256 * 1024
 _MAX_WIRE = _MAX_BODY + 32 * 1024
@@ -130,6 +133,37 @@ class _ModelList(NamedTuple):
     incomplete: bool
 
 
+def tidy_endpoint(endpoint):
+    """Drop the single trailing slash often copied with a base URL; validation stays strict."""
+    return endpoint[:-1] if isinstance(endpoint, str) and endpoint.endswith("/v1/") else endpoint
+
+
+def _report_refusal_promptly(sock):
+    """Ask Windows not to retry a refused loopback connection.
+
+    By default Windows retries for about two seconds, so a shorter deadline turns
+    every refusal into a timeout. Best effort (Windows 10 1709 or later): if the
+    option is unavailable, the connection simply keeps its normal behavior.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        handle = sock.fileno()
+        # TCP_INITIAL_RTO_PARAMETERS: unspecified RTT, no SYN retransmission.
+        options = struct.pack("=HBx", 0xFFFF, 0xFE)
+        control = ctypes.WinDLL("ws2_32", winmode=0x800).WSAIoctl
+        control.argtypes = [ctypes.c_size_t, wintypes.DWORD, ctypes.c_char_p, wintypes.DWORD, ctypes.c_void_p,
+                            wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p, ctypes.c_void_p]
+        control.restype = ctypes.c_int
+        returned = wintypes.DWORD()
+        control(handle, 0x98000011, options, len(options), None, 0, ctypes.byref(returned), None, None)
+    except (AttributeError, OSError):
+        return
+
+
 def _local_target(endpoint):
     match = _ENDPOINT.fullmatch(endpoint) if isinstance(endpoint, str) else None
     if match is None or not 1 <= int(match[2]) <= 65535:
@@ -182,6 +216,7 @@ def _request_model_list(target, timeout):
         deadline = time.monotonic() + timeout
         with socket.socket(family, socket.SOCK_STREAM) as sock:
             sock.settimeout(_seconds_left(deadline))
+            _report_refusal_promptly(sock)
             connecting = True
             sock.connect(address)
             connected = True
@@ -275,12 +310,16 @@ def inspect_endpoint(endpoint: str, expected_model: str, timeout: float = 1.5) -
             "invalid_config",
             expected_model=expected_model if _safe_model_id(expected_model) else "",
             detail="Use an explicit loopback HTTP address, port and /v1.",
+            reason="invalid_address",
         )
     if not _safe_model_id(expected_model):
-        return _result("invalid_config", target.normalized, detail="Invalid expected model identifier.")
+        return _result(
+            "invalid_config", target.normalized, detail="Invalid expected model identifier.", reason="invalid_model",
+        )
     if not _valid_timeout(timeout):
         return _result(
             "invalid_config", target.normalized, expected_model, detail="Timeout must be between 0 and 5 seconds.",
+            reason="invalid_timeout",
         )
 
     reply = _request_model_list(target, timeout)

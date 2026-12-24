@@ -3,7 +3,7 @@
 import sys
 
 from local_ai_doctor import __version__
-from local_ai_doctor.gui import LANGUAGES, STRINGS, DoctorWindow, _load_tk, main as gui_main
+from local_ai_doctor.gui import LANGUAGES, STRINGS, _load_tk, main as gui_main, open_window
 
 
 
@@ -56,7 +56,7 @@ def main():
             root.withdraw()
             # Exercise the actual bilingual controls, without reading or writing a
             # user's preference and without starting a diagnostic or launcher.
-            window = DoctorWindow(root, ui, "windows", "en", language_saver=lambda _language: None)
+            window = open_window(root, ui, "windows", "en", language_saver=lambda _language: None)
             if window.diagnose_button.cget("text") != STRINGS["en"]["diagnose"]:
                 return 1
             window.language_choice.set(LANGUAGES["fr"])

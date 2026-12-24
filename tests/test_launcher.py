@@ -1,7 +1,9 @@
 """Launcher policy tests. No real file, Win32 lookup, or start operation."""
 
 import ctypes
+import os
 import stat
+import sys
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, call, patch
@@ -11,6 +13,8 @@ from local_ai_doctor import launcher
 
 EXE = r"C:\Apps\Trusted\Launcher.EXE"
 BATCH = r"C:\Apps\Trusted\Start Engine.cmd"
+# Python 3.9 has no cwd argument for os.startfile.
+IN_ITS_FOLDER = {"cwd": r"C:\Apps\Trusted"} if sys.version_info >= (3, 10) else {}
 
 
 def entry(mode, attributes=0):
@@ -49,14 +53,14 @@ class LauncherTests(unittest.TestCase):
 
     def test_launch_opens_one_regular_file_with_no_arguments_or_elevation(self):
         launcher.start_launcher(EXE)
-        self.start.assert_called_once_with(EXE, "open")
+        self.start.assert_called_once_with(EXE, "open", **IN_ITS_FOLDER)
 
     def test_the_trusted_batch_extensions_use_the_same_windows_open_action(self):
         for path in (BATCH, r"C:\Apps\Trusted\Start Engine.bat"):
             with self.subTest(path=path):
                 self.start.reset_mock()
                 launcher.start_launcher(path)
-                self.start.assert_called_once_with(path, "open")
+                self.start.assert_called_once_with(path, "open", **IN_ITS_FOLDER)
 
     def test_non_windows_does_not_touch_the_filesystem(self):
         self.available.return_value = False
@@ -133,7 +137,23 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(error.exception.code, "launch_failed")
         self.assertEqual(str(error.exception), "launch_failed")
         self.assertTrue(error.exception.__suppress_context__)
-        self.start.assert_called_once_with(EXE, "open")
+        self.start.assert_called_once_with(EXE, "open", **IN_ITS_FOLDER)
+
+
+    def test_portable_app_keeps_its_private_runtime_out_of_the_engine(self):
+        kernel, seen = Mock(), {}
+        kernel.GetDllDirectoryW.side_effect = lambda size, buffer: setattr(buffer, "value", r"C:\Doctor\_internal") or 19
+        self.start.side_effect = lambda *_, **__: seen.update(os.environ, dll=kernel.SetDllDirectoryW.call_args.args)
+        private = {"TCL_LIBRARY": "doctor-tcl", "TK_LIBRARY": "doctor-tk", "_PYI_ARCHIVE_FILE": "doctor"}
+        with patch.object(sys, "frozen", True, create=True), patch.object(
+            ctypes, "WinDLL", return_value=kernel, create=True,
+        ), patch.dict(os.environ, {**private, "ENGINE_SETTING": "kept"}):
+            launcher.start_launcher(EXE)
+            self.assertEqual({name: os.environ[name] for name in private}, private)
+        self.assertEqual(seen["ENGINE_SETTING"], "kept")
+        self.assertFalse(set(private) & set(seen))
+        self.assertEqual(seen["dll"], (None,))
+        kernel.SetDllDirectoryW.assert_called_with(r"C:\Doctor\_internal")
 
 
 class WindowsDriveAPITests(unittest.TestCase):

@@ -20,8 +20,11 @@ from .launcher_discovery import (
 )
 from .launcher_favorites import FavoriteError, get_favorite, remove_favorite, set_favorite, validate_favorite
 from .presets import PRESETS
-from .probe import _local_target, fetch_model_catalog, inspect_endpoint
+from .probe import _local_target, fetch_model_catalog, inspect_endpoint, tidy_endpoint
 
+
+# Above the two seconds Windows can take to report a refused connection.
+WINDOW_TIMEOUT = 3.0
 
 CONTEXT_NAMES = {"windows": "Windows", "wsl": "WSL", "linux": "Linux", "macos": "macOS"}
 LANGUAGES = {"en": "English", "fr": "Français"}
@@ -82,6 +85,9 @@ STRINGS = {
         "wrong_route": "La liste des modèles est introuvable. Vérifie le chemin de base de l’API.",
         "partial": "La réponse HTTP n’était pas complète ; la liste et le modèle ne sont pas confirmés.",
         "invalid_config": "Indique une adresse HTTP de boucle locale avec port et /v1, et l’identifiant exact du modèle.",
+        "invalid_address": "Adresse non valide. Utilise http://127.0.0.1:PORT/v1 avec le port de ton moteur, sans /models.",
+        "invalid_model": "Saisis l’identifiant exact du modèle : 128 caractères au plus, sans espace ni barre oblique inverse.",
+        "invalid_timeout": "La valeur timeout_ms du profil doit être un nombre entier de 100 à 5000.",
         "context_mismatch": "Le profil déclaré ne correspond pas à ce terminal. Lance Doctor depuis le bon système ou saisis l’adresse ici.",
         "failed": "Le diagnostic n’a pas pu être terminé. Tu peux refaire le contrôle en ligne de commande.",
     },
@@ -140,6 +146,9 @@ STRINGS = {
         "wrong_route": "The model list was not found. Check the API base path.",
         "partial": "The HTTP response was incomplete; neither the model list nor the model was confirmed.",
         "invalid_config": "Enter an HTTP loopback address with explicit port and /v1, and the exact model ID.",
+        "invalid_address": "Invalid address. Use http://127.0.0.1:PORT/v1 with your engine’s port, without /models.",
+        "invalid_model": "Enter the exact model ID: at most 128 characters, without spaces or backslashes.",
+        "invalid_timeout": "The profile’s timeout_ms value must be a whole number from 100 to 5000.",
         "context_mismatch": "This profile is labelled for a different terminal. Launch Doctor on that system, or enter the address manually here.",
         "failed": "The check did not finish. You can run it again from the command line.",
     },
@@ -148,6 +157,7 @@ STRINGS = {
 _TRANSPORT_STATUSES = {"ok", "model_missing", "not_api", "unreachable", "invalid_config"}
 _SAFE_HTTP_HINTS = {401: "auth_required", 403: "forbidden", 404: "wrong_route", 429: "rate_limited"}
 _CONNECT_HINTS = {"connect_refused", "connect_timeout", "connect_failed"}
+_INPUT_HINTS = {"invalid_address", "invalid_model", "invalid_timeout"}
 _API_HINTS = {
     "http_timeout": "http_timeout",
     "http_interrupted": "http_interrupted",
@@ -172,7 +182,10 @@ _API_HINTS = {
 def _safe_probe_reason(status, reason):
     if type(reason) is not str:
         return None
-    if (status == "unreachable" and reason in _CONNECT_HINTS) or (status == "not_api" and reason in _API_HINTS):
+    if (
+        (status == "unreachable" and reason in _CONNECT_HINTS) or (status == "not_api" and reason in _API_HINTS)
+        or (status == "invalid_config" and reason in _INPUT_HINTS)
+    ):
         return reason
     return None
 
@@ -183,7 +196,7 @@ def _safe_http_status(value):
 
 def _probe_hint(status, http_status, reason):
     reason = _safe_probe_reason(status, reason)
-    if status == "unreachable":
+    if status in ("unreachable", "invalid_config"):
         return reason
     if status != "not_api":
         return None
@@ -238,7 +251,8 @@ def run_diagnostic(submission, context, *, load_profile=_load_check_config, prob
             if profile != context:
                 return Diagnosis("context_mismatch")
         elif submission.mode == "manual":
-            endpoint, expected_model, timeout = submission.endpoint, submission.expected_model, 1.5
+            endpoint, expected_model = tidy_endpoint(submission.endpoint), submission.expected_model
+            timeout = WINDOW_TIMEOUT
         else:
             return Diagnosis("invalid_config")
 
@@ -251,8 +265,8 @@ def run_diagnostic(submission, context, *, load_profile=_load_check_config, prob
         hint = _probe_hint(status, http_status, reason)
         # Deliberately discard the endpoint, model identifiers and all free text.
         return Diagnosis(status, http_status, hint, reason)
-    except InvalidInput:
-        return Diagnosis("invalid_config")
+    except InvalidInput as error:
+        return Diagnosis("invalid_config", reason=_safe_probe_reason("invalid_config", error.reason))
     except Exception:
         return Diagnosis("failed")
 
@@ -424,7 +438,7 @@ LAUNCH_COMMANDS = {
 
 
 def _load_catalog(endpoint, _context):
-    return fetch_model_catalog(endpoint)
+    return fetch_model_catalog(tidy_endpoint(endpoint), timeout=WINDOW_TIMEOUT)
 
 
 @dataclass(frozen=True)
@@ -442,7 +456,7 @@ def _find_local_launchers(request, _context):
 
 class DoctorWindow:
     def __init__(self, root, ui, context, lang, job=None, catalog_job=None, find_launcher_job=None,
-                 language_saver=None):
+                 language_saver=None, host=None):
         tk, ttk, dialogs = ui
         self.root, self.dialogs, self.context, self.lang = root, dialogs, context, lang
         self.t = t = STRINGS[lang]
@@ -493,7 +507,7 @@ class DoctorWindow:
 
         root.title("Local AI Doctor " + __version__)
         root.minsize(580, 475)
-        frame = ttk.Frame(root, padding=18)
+        frame = ttk.Frame(root if host is None else host, padding=18)
         frame.pack(fill="both", expand=True)
         frame.columnconfigure(0, weight=1)
         header = ttk.Frame(frame)
@@ -608,6 +622,18 @@ class DoctorWindow:
                            self.remove_favorite_button, self.start_favorite_button):
                 button.pack(side="left", padx=(0, 6))
 
+        if not getattr(sys, "frozen", False):
+            self._show_commands(ttk, frame)
+
+        self.endpoint.trace_add("write", self._endpoint_changed)
+        self.model.trace_add("write", self._model_changed)
+        self.model_filter.trace_add("write", self._filter_models)
+        self._bind_shortcuts()
+        self._update_mode()
+        self.preset_box.focus_set()
+
+    def _show_commands(self, ttk, frame):
+        """Source commands need Python, so the portable app leaves them out."""
         self._caption(ttk.Label, frame, "commands").grid(row=8, sticky="w", pady=(8, 2))
         commands = ttk.Frame(frame)
         commands.grid(row=9, sticky="ew")
@@ -621,13 +647,6 @@ class DoctorWindow:
             field = self._command_fields[key] = ttk.Entry(commands)
             field.grid(row=row, column=1, sticky="ew", pady=1)
         self._format_commands()
-
-        self.endpoint.trace_add("write", self._endpoint_changed)
-        self.model.trace_add("write", self._model_changed)
-        self.model_filter.trace_add("write", self._filter_models)
-        self._bind_shortcuts()
-        self._update_mode()
-        self.preset_box.focus_set()
 
     def _caption(self, constructor, parent, key, *, launcher_text=False, colon=False, context_name=False, **options):
         translation = (key, launcher_text, colon, context_name)
@@ -687,7 +706,7 @@ class DoctorWindow:
         name = self._named_launcher_engine()
         if name is None:
             return None
-        endpoint = self.endpoint.get().strip()
+        endpoint = tidy_endpoint(self.endpoint.get().strip())
         # The launcher is narrower than the standalone diagnostic: only the
         # named preset's literal loopback host/path, with an editable port.
         if endpoint.startswith("http://127.0.0.1:") and _local_target(endpoint) is not None:
@@ -1261,6 +1280,53 @@ class DoctorWindow:
             self._update_mode()
 
 
+def open_window(root, ui, context, lang, **options):
+    """Show the window in a scrolling area, so a small or scaled screen still reaches every control."""
+    tk, ttk, _ = ui
+    area = tk.Canvas(root, highlightthickness=0, background=ttk.Style(root).lookup("TFrame", "background"))
+    bar = ttk.Scrollbar(root, orient="vertical", command=area.yview)
+    area.configure(yscrollcommand=bar.set)
+    bar.pack(side="right", fill="y")
+    area.pack(side="left", fill="both", expand=True)
+    content = ttk.Frame(area)
+    item = area.create_window(0, 0, anchor="nw", window=content)
+    window = DoctorWindow(root, ui, context, lang, host=content, **options)
+
+    def fits():
+        return area.yview() == (0.0, 1.0)
+
+    def resize(_event=None):
+        area.configure(scrollregion=(0, 0, content.winfo_reqwidth(), content.winfo_reqheight()))
+
+    def wheel(event):
+        # A closed list already uses the wheel to change its value.
+        if not fits() and event.widget.winfo_class() != "TCombobox":
+            area.yview_scroll(-1 if event.delta > 0 else 1, "units")
+
+    def reveal(event):
+        """Follow keyboard focus to a control outside the visible part."""
+        if fits() or not str(event.widget).startswith(str(content) + "."):
+            return
+        # The view moves in 40-pixel steps: half a step keeps the whole control visible.
+        top = event.widget.winfo_rooty() - content.winfo_rooty() - 20
+        bottom, shown = top + event.widget.winfo_height() + 40, area.canvasy(0)
+        if top < shown:
+            area.yview_moveto(top / content.winfo_reqheight())
+        elif bottom > shown + area.winfo_height():
+            area.yview_moveto((bottom - area.winfo_height()) / content.winfo_reqheight())
+
+    content.bind("<Configure>", resize)
+    area.bind("<Configure>", lambda event: area.itemconfigure(item, width=event.width))
+    root.bind("<MouseWheel>", wheel)
+    root.bind("<FocusIn>", reveal)
+    root.update_idletasks()
+    # Leave room for the title bar and the taskbar.
+    area.configure(width=content.winfo_reqwidth(), yscrollincrement=40,
+                   height=min(content.winfo_reqheight(), root.winfo_screenheight() - 90))
+    resize()
+    return window
+
+
 def _load_tk():
     import tkinter
     from tkinter import filedialog, messagebox, ttk
@@ -1281,7 +1347,7 @@ def _fallback(lang, context):
     return 2
 
 
-def main(argv=None, *, ui_provider=_load_tk, context_provider=execution_context, window_factory=DoctorWindow):
+def main(argv=None, *, ui_provider=_load_tk, context_provider=execution_context, window_factory=open_window):
     argv = list(sys.argv[1:] if argv is None else argv)
     presentation = language_from_argv(argv)
     parser = SafeParser(prog="python -m local_ai_doctor.gui", language=presentation, allow_abbrev=False)

@@ -343,9 +343,9 @@ def audit_system_runtime_bundle(bundle, *, strip=False):
 def write_portable_guides(bundle, version, signed=False, system_win_runtime=False):
     """Put the English quick start first and keep a separate French copy."""
     en_status = ("The application executable has a verified timestamped Authenticode signature."
-                 if signed else "This is an unsigned private prerelease.")
+                 if signed else "This is an unsigned prerelease.")
     fr_status = ("La signature Authenticode horodat\u00e9e de l'ex\u00e9cutable a \u00e9t\u00e9 v\u00e9rifi\u00e9e."
-                 if signed else "Cette pr\u00e9version priv\u00e9e n'est pas sign\u00e9e.")
+                 if signed else "Cette pr\u00e9version n'est pas sign\u00e9e.")
     en_requirements = ("Windows 10 or 11 x64 with the system Universal CRT and Microsoft Visual C++ v14 x64 runtime.\n"
                        "If the runtime is missing, see WINDOWS_RUNTIME.md before trying to open Doctor.\n"
                        "This ZIP does not install or include Microsoft's runtime files. No external Python is needed.\n"
@@ -466,7 +466,7 @@ def build(output_dir, wheelhouse, signing=None, system_win_runtime=False):
         archive_hash = sha256_file(staged_zip)
         publish_archive(staged_zip, output, archive_hash)
         print(f"Portable self-test passed. Archive: {output}")
-        status = "Verified Authenticode and timestamp" if signing is not None else "Unsigned private prerelease"
+        status = "Verified Authenticode and timestamp" if signing is not None else "Unsigned prerelease"
         print(f"Signing status: {status}")
         print(f"Executable SHA256 {exe_hash}")
         print(f"Archive SHA256 {archive_hash}")

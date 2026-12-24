@@ -92,8 +92,8 @@ def check(mode):
                 assert zf.read(b.APP+'/_internal/fixture.bin')==b'do not sign dependencies'
                 assert hashlib.sha256(zf.read(b.APP+'/'+b.APP+'.exe')).hexdigest() in stdout.getvalue()
                 en=zf.read(b.APP+'/README.txt').decode('utf-8-sig')
-                fr=zf.read(b.APP+'/README.fr.txt').decode('utf-8-sig'); assert ('priv' in fr if mode=='unsigned' else 'Authenticode' in fr)
-                assert ('unsigned private prerelease' in en) if mode=='unsigned' else ('verified timestamped Authenticode' in en and 'unsigned' not in en)
+                fr=zf.read(b.APP+'/README.fr.txt').decode('utf-8-sig'); assert ("n'est pas signée" in fr if mode=='unsigned' else 'Authenticode' in fr)
+                assert ('unsigned prerelease' in en) if mode=='unsigned' else ('verified timestamped Authenticode' in en and 'unsigned' not in en)
             assert hashlib.sha256(expected_path.read_bytes()).hexdigest() in stdout.getvalue()
         else:
             assert result_error and not expected_path.exists(),(mode,stdout.getvalue(),stderr.getvalue(),calls)

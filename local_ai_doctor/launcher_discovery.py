@@ -140,8 +140,12 @@ def _skip_directory_name(name):
     return name.startswith((".", "$")) or name.casefold() in _SKIPPED_DIRECTORIES
 
 
-def _folder_path(value):
-    """Use the same literal Windows syntax guard before any directory metadata access."""
+def _folder_path(value, engine=None):
+    """Use the same literal Windows syntax guard before any directory metadata access.
+
+    AppData stays private, except below the per-user Programs folder, where a
+    user can point at the installation of one of the two desktop apps.
+    """
     if type(value) is not str or len(value) > 259:
         return None
     normal = value.replace("/", "\\")
@@ -156,11 +160,17 @@ def _folder_path(value):
         return None
     parts = normal[3:].split("\\")
     first = parts[0].casefold()
+    checked = parts
+    if (
+        engine in _EXECUTABLES and first == "users" and len(parts) >= 6
+        and [part.casefold() for part in parts[2:5]] == ["appdata", "local", "programs"]
+    ):
+        checked = parts[:2] + parts[5:]
     if (
         first in _SYSTEM_TREE_ROOTS
         or (len(parts) == 1 and first in _BROAD_ROOTS)
         or (len(parts) == 2 and first in {"users", "documents and settings"})
-        or any(_skip_directory_name(part) for part in parts)
+        or any(_skip_directory_name(part) for part in checked)
     ):
         return None
     system_root = os.environ.get("SystemRoot", "").replace("/", "\\").rstrip("\\").casefold()
@@ -171,6 +181,10 @@ def _folder_path(value):
     if system_root and (folded == system_root or folded.startswith(system_root + "\\")):
         return None
     return normal
+
+
+def _unsafe(meta):
+    return stat.S_ISLNK(meta.st_mode) or bool(getattr(meta, "st_file_attributes", 0) & _UNSAFE_ATTRIBUTES)
 
 
 def _hidden_unsafe(meta):
@@ -195,7 +209,9 @@ def _safe_directory(path):
         for part in path[3:].split("\\"):
             current = ntpath.join(current, part)
             item = os.lstat(current)
-            if not stat.S_ISDIR(item.st_mode) or _hidden_unsafe(item):
+            # _folder_path admits AppData only for a per-user install; Windows hides it by default.
+            unsafe = _unsafe(item) if part.casefold() == "appdata" else _hidden_unsafe(item)
+            if not stat.S_ISDIR(item.st_mode) or unsafe:
                 return False
     except (OSError, ValueError):
         return False
@@ -237,7 +253,7 @@ def find_launchers_in_folder(engine: str, folder: str, *, cancel=None) -> Folder
     if cancel is not None and cancel():
         return FolderSearchResult((), "cancelled")
     deadline = time.monotonic() + _FOLDER_TIME_BUDGET
-    root = _folder_path(folder)
+    root = _folder_path(folder, engine)
     if root is None:
         return FolderSearchResult((), "invalid_folder")
 
@@ -312,7 +328,7 @@ def find_launchers_in_folder(engine: str, folder: str, *, cancel=None) -> Folder
                     if stat.S_ISDIR(meta.st_mode):
                         if depth >= _FOLDER_MAX_DEPTH:
                             partial = True
-                        elif _folder_path(child) is not None:
+                        elif _folder_path(child, engine) is not None:
                             queue.append((child, depth + 1))
                     elif candidate and stat.S_ISREG(meta.st_mode):
                         key = child.casefold()

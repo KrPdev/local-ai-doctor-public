@@ -1,6 +1,6 @@
 # Vérification sur un deuxième PC
 
-**Préversion privée `0.3.0a5` : checklist à exécuter.** Ce document n’est pas un résultat de test. L’objectif est de vérifier qu’une autre personne peut lancer Doctor depuis une copie propre et comprendre ce qu’il indique. Aucun abonnement, compte, moteur IA, GPU ou accès Internet n’est nécessaire après réception de l’archive. Choisis l’essai du **portable Windows** ou le parcours **depuis les sources** (Python 3.9+). Ils se notent séparément.
+**Préversion publique `0.3.0a5` : checklist à exécuter.** Ce document n’est pas un résultat de test. L’objectif est de vérifier qu’une autre personne peut lancer Doctor depuis une copie propre et comprendre ce qu’il indique. Aucun abonnement, compte, moteur IA, GPU ou accès Internet n’est nécessaire après réception de l’archive. Choisis l’essai du **portable Windows** ou le parcours **depuis les sources** (Python 3.9+). Ils se notent séparément.
 
 ## Portable Windows x64 : essai sur un autre PC sans Python
 

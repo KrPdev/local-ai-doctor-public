@@ -1,5 +1,6 @@
 """One explicit Windows open action for a trusted, manually chosen local file."""
 
+from contextlib import contextmanager
 import ntpath
 import os
 import re
@@ -113,10 +114,44 @@ def validate_launcher_path(path: str) -> str:
     return normal
 
 
-def start_launcher(path: str) -> None:
-    """Open one trusted file without arguments, shell command text or elevation."""
-    launcher = validate_launcher_path(path)
+@contextmanager
+def _engine_environment():
+    """Keep the portable app's private DLL folder and Tcl/Tk paths out of the engine.
+
+    PyInstaller sets them for Doctor itself, and a child process would inherit them.
+    """
+    if not getattr(sys, "frozen", False):
+        yield
+        return
+    import ctypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True, winmode=0x800)
+    for function in (kernel.GetDllDirectoryW, kernel.SetDllDirectoryW):
+        function.restype = ctypes.c_uint
+    kernel.GetDllDirectoryW.argtypes = [ctypes.c_uint, ctypes.c_wchar_p]
+    kernel.SetDllDirectoryW.argtypes = [ctypes.c_wchar_p]
+    folder = ctypes.create_unicode_buffer(32768)
+    kernel.GetDllDirectoryW(len(folder), folder)
+    private = {name: os.environ.pop(name) for name in list(os.environ)
+               if name in ("TCL_LIBRARY", "TK_LIBRARY") or name.startswith("_PYI_")}
+    kernel.SetDllDirectoryW(None)
     try:
-        os.startfile(launcher, "open")
+        yield
+    finally:
+        os.environ.update(private)
+        kernel.SetDllDirectoryW(folder.value or None)
+
+
+def start_launcher(path: str) -> None:
+    """Open one trusted file without arguments, shell command text or elevation.
+
+    Like a double-click in Explorer, the file starts in its own folder.
+    """
+    launcher = validate_launcher_path(path)
+    # os.startfile accepts a working folder from Python 3.10; the portable app has 3.13.
+    options = {"cwd": ntpath.dirname(launcher)} if sys.version_info >= (3, 10) else {}
+    try:
+        with _engine_environment():
+            os.startfile(launcher, "open", **options)
     except (OSError, NotImplementedError):
         raise LauncherError("launch_failed") from None

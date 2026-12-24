@@ -153,7 +153,22 @@ _HTTP_EXPLANATION = {
         "Le service a répondu, mais pas à cette route. Compare le chemin configuré avec celui documenté par le service.",
         "The service responded, but not on this route. Compare the configured path with the service documentation.",
     ),
+    429: (
+        "Requêtes limitées", "Requests limited",
+        "Le service limite les requêtes. Attends un peu, puis relance un seul contrôle.",
+        "The service is limiting requests. Wait a little, then run one new check.",
+    ),
 }
+_REDIRECT_EXPLANATION = (
+    "Adresse redirigée", "Address redirected",
+    "L’adresse redirige et Doctor ne suit pas la redirection. Indique directement l’adresse locale de l’API.",
+    "The address redirects and Doctor does not follow it. Enter the local API address directly.",
+)
+_SERVER_ERROR_EXPLANATION = (
+    "Erreur signalée par le service", "Error reported by the service",
+    "Le service signale une erreur, par exemple pendant le chargement d’un modèle. Vérifie son état, puis relance un seul contrôle.",
+    "The service reported an error, for example while a model is loading. Check its status, then run one new check.",
+)
 
 _CONTEXT = {
     "windows": ("Windows", "Windows"),
@@ -333,6 +348,10 @@ def _public_single(report, language):
     fr, en, tone, action_fr, action_en = _STATUS[key]
     if key == "not_api":
         explanation = _HTTP_EXPLANATION.get(http_code)
+        if http_code is not None and 300 <= http_code < 400:
+            explanation = _REDIRECT_EXPLANATION
+        elif http_code is not None and 500 <= http_code < 600:
+            explanation = _SERVER_ERROR_EXPLANATION
         if explanation is not None:
             fr, en, action_fr, action_en = explanation
         elif http_code is not None and 200 <= http_code < 300:

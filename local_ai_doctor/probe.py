@@ -87,7 +87,7 @@ def _safe_model_id(value):
 
 
 def _result(status, endpoint="", expected_model="", available_models=None, detail="",
-            *, http_status=None, reason=None):
+            *, http_status=None, reason=None, similar_model=None):
     return {
         "status": status,
         "endpoint": endpoint,
@@ -96,6 +96,7 @@ def _result(status, endpoint="", expected_model="", available_models=None, detai
         "detail": detail,
         "http_status": http_status,
         "reason": reason,
+        "similar_model": similar_model,
     }
 
 
@@ -232,11 +233,11 @@ def _request_model_list(target, timeout):
                 if code != 200:
                     reason, detail = _http_error(code)
                     return observed("not_api", detail, reason=reason)
-                if response.getheader("Content-Encoding", "identity").strip().lower() != "identity":
+                if response.getheader("Content-Encoding", "").strip().lower() not in ("", "identity"):
                     return observed(
                         "not_api", "Encoded responses are not inspected.", reason="unsupported_content_encoding",
                     )
-                lengths = response.headers.get_all("Content-Length", [])
+                lengths = [value.strip(" \t") for value in response.headers.get_all("Content-Length", [])]
                 if lengths and (len(lengths) != 1 or re.fullmatch(r"[0-9]{1,10}", lengths[0]) is None):
                     return observed("not_api", "Endpoint returned an invalid response.", reason="invalid_http_response")
                 length = int(lengths[0]) if lengths else None
@@ -302,8 +303,39 @@ def _request_model_list(target, timeout):
     return observed("ok", "", models=tuple(sorted(valid_ids)), incomplete=incomplete)
 
 
+def _ask(endpoint, target, timeout):
+    """Read the list once; for "localhost" only, also try IPv6 after an explicit IPv4 refusal.
+
+    Many clients resolve "localhost" to both loopback addresses. Both attempts share
+    one deadline, and any answer or timeout on IPv4 is kept as it is.
+    """
+    if not endpoint.startswith("http://localhost:"):
+        return target, _request_model_list(target, timeout)
+    started = time.monotonic()
+    reply = _request_model_list(target, timeout)
+    remaining = timeout - (time.monotonic() - started)
+    if reply.reason != "connect_refused" or remaining <= 0:
+        return target, reply
+    other = _local_target(endpoint.replace("localhost", "[::1]", 1))
+    second = _request_model_list(other, remaining)
+    return (target, reply) if second.status == "unreachable" else (other, second)
+
+
+def _similar_model(expected, models):
+    """Find the only listed ID that differs by letter case or the ":latest" tag.
+
+    This is a hint for the person reading the result. It never counts as a match.
+    """
+    def base(value):
+        value = value.casefold()
+        return value[:-len(":latest")] if value.endswith(":latest") else value
+
+    close = [name for name in models if base(name) == base(expected)]
+    return close[0] if len(close) == 1 else None
+
+
 def inspect_endpoint(endpoint: str, expected_model: str, timeout: float = 1.5) -> dict:
-    """Check one loopback GET /v1/models. Never invokes a model or follows redirects."""
+    """Check one loopback model list. Never invokes a model or follows redirects."""
     target = _local_target(endpoint)
     if target is None:
         return _result(
@@ -322,12 +354,12 @@ def inspect_endpoint(endpoint: str, expected_model: str, timeout: float = 1.5) -
             reason="invalid_timeout",
         )
 
-    reply = _request_model_list(target, timeout)
+    target, reply = _ask(endpoint, target, timeout)
 
-    def observed(status, detail, *, models=None, reason=None):
+    def observed(status, detail, *, models=None, reason=None, similar_model=None):
         return _result(
             status, target.normalized, expected_model, models, detail,
-            http_status=reply.http_status, reason=reason,
+            http_status=reply.http_status, reason=reason, similar_model=similar_model,
         )
 
     if reply.status != "ok":
@@ -340,7 +372,8 @@ def inspect_endpoint(endpoint: str, expected_model: str, timeout: float = 1.5) -
     # An exact observed match establishes presence. Do not infer absence from rows we could not interpret.
     if reply.incomplete:
         return observed("not_api", "The model list contains unrecognized entries.", reason="model_catalog_incomplete")
-    return observed("model_missing", "The expected model was not listed.", models=visible)
+    return observed("model_missing", "The expected model was not listed.", models=visible,
+                    similar_model=_similar_model(expected_model, reply.models))
 
 
 def fetch_model_catalog(base_url: str, timeout: float = 1.5) -> dict:
@@ -353,7 +386,7 @@ def fetch_model_catalog(base_url: str, timeout: float = 1.5) -> dict:
     if target is None or not _valid_timeout(timeout):
         return {"status": "invalid_config", "model_ids": (), "http_status": None, "reason": None}
 
-    reply = _request_model_list(target, timeout)
+    _, reply = _ask(base_url, target, timeout)
     status, reason = reply.status, reply.reason
     models = ()
     if status == "ok":

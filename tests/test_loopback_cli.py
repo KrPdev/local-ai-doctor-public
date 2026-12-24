@@ -18,6 +18,8 @@ import tempfile
 import threading
 import unittest
 
+from local_ai_doctor.system_context import execution_context
+
 
 _ROOT = Path(__file__).resolve().parents[1]
 _MODEL = "fixture-runtime/model:local"
@@ -128,10 +130,14 @@ class LoopbackCliTest(unittest.TestCase):
         )
 
     def _checked_report(self, endpoint, context, *, status, code, expected=_MODEL, timeout_ms=1500):
-        label = f"{context}.config.json"
+        # Doctor refuses a label for the other system. Run the check under this
+        # system's own label, then relabel the synthetic report as requested.
+        actual = execution_context()
+        declared = actual if actual in ("windows", "wsl") else context
+        label = f"{declared}.config.json"
         # Start with the project's advertised config templates, changing only synthetic values.
         config = json.loads((_ROOT / "examples" / label).read_text(encoding="utf-8"))
-        self.assertEqual(config["context"], context)
+        self.assertEqual(config["context"], declared)
         config["endpoint"].update(url=endpoint, expected_model=expected, timeout_ms=timeout_ms)
         path = self.scratch / label
         path.write_text(json.dumps(config), encoding="utf-8")
@@ -144,7 +150,8 @@ class LoopbackCliTest(unittest.TestCase):
         self.assertEqual(set(value), _CHECK_KEYS)
         self.assertEqual(value["result_version"], 1)
         self.assertEqual(value["mode"], "check")
-        self.assertEqual(value["context"], context)
+        self.assertEqual(value["context"], declared)
+        value["context"] = context
         self.assertEqual(value["status"], status)
         self.assertEqual(value["http_status"], code)
         self.assertIs(value["network_used"], status != "invalid_config")
@@ -157,7 +164,7 @@ class LoopbackCliTest(unittest.TestCase):
             self.assertIsNone(value["endpoint_fingerprint"])
             self.assertIsNone(value["expected_model_fingerprint"])
         report_path = self.scratch / f"{context}.report.json"
-        report_path.write_text(check.stdout, encoding="utf-8")
+        report_path.write_text(json.dumps(value), encoding="utf-8")
         return report_path, value
 
     def _assert_one_probe(self, server, endpoint):

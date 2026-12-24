@@ -21,6 +21,10 @@ class CliTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.directory = Path(directory.name)
+        # Synthetic profiles for both systems are exercised from whichever one runs the tests.
+        context = patch.object(cli, "execution_context", return_value="linux")
+        context.start()
+        self.addCleanup(context.stop)
 
     def json_file(self, name, value):
         path = self.directory / name

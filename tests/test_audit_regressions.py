@@ -84,6 +84,10 @@ class InputFeedbackTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name) / "profile.json"
+        # Synthetic profiles for both systems are exercised from whichever one runs the tests.
+        context = patch.object(cli, "execution_context", return_value="linux")
+        context.start()
+        self.addCleanup(context.stop)
 
     def check(self, language="en", **endpoint):
         values = {"url": URL, "expected_model": "demo", **endpoint}

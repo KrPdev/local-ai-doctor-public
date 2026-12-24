@@ -70,7 +70,7 @@ class ProbeTest(unittest.TestCase):
         )
         self.assertEqual(
             set(result), {"status", "endpoint", "expected_model", "available_models", "detail",
-                          "http_status", "reason"}
+                          "http_status", "reason", "similar_model"}
         )
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["http_status"], 200)

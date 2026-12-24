@@ -18,6 +18,15 @@ TEXT = {
         "json": "JSON output",
         "invalid_report": "Invalid or unreadable report.",
         "check_failed": "The check could not be completed.",
+        "swapped": "The two files look swapped: pass the Windows report to --windows and the WSL report to --wsl.",
+        "similar_model": "The API lists a similar ID: {name}. If that is the model you want, copy this exact ID into your configuration.",
+        "exit_codes": (
+            "exit codes:\n"
+            "  0  finished; for check, the expected model is listed\n"
+            "  1  check only: the expected model was not confirmed\n"
+            "  2  invalid arguments, file or configuration, or failure\n"
+            "compare returns 0 once both reports are read, whatever they show."
+        ),
         "comparison": "Offline comparison",
         "unknown_context": "not specified",
         "demo_detail": "Synthetic example only; no request was made.",
@@ -39,6 +48,8 @@ TEXT = {
             "connect_refused": "The connection was refused at this address. Check the port; this does not prove that the engine is stopped.",
             "connect_timeout": "The local connection did not complete before the deadline. Check the address and port.",
             "connect_failed": "The local connection could not be made. Check the address and port from this terminal.",
+            "http_timeout": "The connection was accepted, but nothing usable arrived in time. No valid HTTP status could be confirmed. Check that this port belongs to your engine.",
+            "http_interrupted": "The connection was accepted, then closed. No valid HTTP status could be confirmed. Check that this port belongs to your engine.",
             "rate_limited": "The local service is limiting requests. Wait a little before trying again.",
             "server_error": "The local service reported an error, for example while a model is loading. Check the engine’s status.",
             "redirect_not_followed": "The address redirects and Doctor does not follow it. Use the local API address directly.",
@@ -46,6 +57,7 @@ TEXT = {
             "unsupported_content_encoding": "The local service sent an encoded response that Doctor does not read.",
             "response_too_large": "The response exceeds Doctor’s limit. The model list was not verified.",
             "response_incomplete": "The local service announced more data than it sent. The model list was not verified.",
+            "context_mismatch": "This configuration is labelled for the other system. Run Doctor there, or correct the context field. No HTTP check was sent.",
             "invalid_address": "Invalid address. Use http://127.0.0.1:PORT/v1 with your engine’s port, without /models. No HTTP check was sent.",
             "invalid_model": "Unsupported model ID: at most 128 characters, without spaces or backslashes. No HTTP check was sent.",
             "invalid_timeout": "Invalid timeout_ms: use a whole number from 100 to 5000. No HTTP check was sent.",
@@ -69,6 +81,15 @@ TEXT = {
         "json": "sortie JSON",
         "invalid_report": "Rapport non valide ou illisible.",
         "check_failed": "Le contrôle n’a pas pu être terminé.",
+        "swapped": "Les deux fichiers semblent inversés : donne le rapport Windows à --windows et le rapport WSL à --wsl.",
+        "similar_model": "L’API liste un identifiant proche : {name}. Si c’est bien le modèle voulu, copie cet identifiant exact dans ta configuration.",
+        "exit_codes": (
+            "codes de sortie :\n"
+            "  0  terminé ; pour check, le modèle attendu est listé\n"
+            "  1  check uniquement : le modèle attendu n’est pas confirmé\n"
+            "  2  arguments, fichier ou configuration non valides, ou échec\n"
+            "compare renvoie 0 dès que les deux rapports sont lus, quel que soit leur contenu."
+        ),
         "comparison": "Comparaison hors ligne",
         "unknown_context": "non renseigné",
         "demo_detail": "Exemple fictif uniquement ; aucune requête n’a été envoyée.",
@@ -90,6 +111,8 @@ TEXT = {
             "connect_refused": "La connexion a été refusée à cette adresse. Vérifie le port ; cela ne prouve pas que le moteur est arrêté.",
             "connect_timeout": "La connexion locale n’a pas abouti dans le délai. Vérifie l’adresse et le port.",
             "connect_failed": "Connexion locale impossible. Vérifie l’adresse et le port dans ce terminal.",
+            "http_timeout": "La connexion a été acceptée, mais rien d’exploitable n’est arrivé à temps. Aucun code HTTP valide n’a pu être confirmé. Vérifie que ce port est bien celui de ton moteur.",
+            "http_interrupted": "La connexion a été acceptée, puis fermée. Aucun code HTTP valide n’a pu être confirmé. Vérifie que ce port est bien celui de ton moteur.",
             "rate_limited": "Le service local limite les requêtes. Attends un peu avant de réessayer.",
             "server_error": "Le service local signale une erreur, par exemple pendant le chargement d’un modèle. Vérifie l’état du moteur.",
             "redirect_not_followed": "L’adresse redirige et Doctor ne suit pas la redirection. Utilise directement l’adresse locale de l’API.",
@@ -97,6 +120,7 @@ TEXT = {
             "unsupported_content_encoding": "Le service local a envoyé une réponse encodée que Doctor ne lit pas.",
             "response_too_large": "La réponse dépasse la limite de Doctor. La liste des modèles n’a pas été vérifiée.",
             "response_incomplete": "Le service local a annoncé plus de données qu’il n’en a envoyé. La liste n’a pas été vérifiée.",
+            "context_mismatch": "Cette configuration est déclarée pour l’autre système. Lance Doctor depuis ce système, ou corrige le champ context. Aucun contrôle HTTP n’a été effectué.",
             "invalid_address": "Adresse non valide. Utilise http://127.0.0.1:PORT/v1 avec le port de ton moteur, sans /models. Aucun contrôle HTTP n’a été effectué.",
             "invalid_model": "Identifiant de modèle non pris en charge : 128 caractères au plus, sans espace ni barre oblique inverse. Aucun contrôle HTTP n’a été effectué.",
             "invalid_timeout": "Valeur timeout_ms non valide : indique un nombre entier de 100 à 5000. Aucun contrôle HTTP n’a été effectué.",

@@ -11,11 +11,14 @@ import time
 
 from . import __version__
 from .cli_text import DEFAULT_LANGUAGE, FR_COMPARE_ACTIONS, LANGUAGES, TEXT, language_from_argv
-from .probe import _MODEL as SAFE_MODEL, inspect_endpoint, tidy_endpoint
+from .probe import _MODEL as SAFE_MODEL, _safe_model_id, inspect_endpoint, tidy_endpoint
+from .system_context import execution_context
 
 
 MAX_CONFIG_BYTES = 16 * 1024
 SUPPORTED_CONTEXTS = ("windows", "wsl")
+# These can be observed after TCP connects, before any HTTP status is known.
+SILENT_REASONS = ("http_timeout", "http_interrupted")
 FINGERPRINT = re.compile(r"[0-9a-f]{64}\Z")
 DETAILS = TEXT[DEFAULT_LANGUAGE]["statuses"]
 RESULT_KEYS = {
@@ -63,7 +66,7 @@ def _reject_json_constant(value):
 def _read_json_file(path):
     # Reject UNC/device paths and never block opening a FIFO. Policy permits only
     # the explicit input file, not any implied network-share, device or search.
-    if not path or path.replace("\\", "/").startswith("//"):
+    if not path or path.replace("\\", "/").startswith(("//", "/??/")):
         raise InvalidInput()
     flags = (os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
              | getattr(os, "O_NOFOLLOW", 0))
@@ -82,7 +85,9 @@ def _read_json_file(path):
             os.close(fd)
         if len(payload) > MAX_CONFIG_BYTES:
             raise InvalidInput()
-        return json.loads(payload.decode("utf-8-sig"), object_pairs_hook=_unique_pairs,
+        # In Windows PowerShell 5.1, ">" saves reports as UTF-16 with a byte order mark.
+        encoding = "utf-16" if payload[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+        return json.loads(payload.decode(encoding), object_pairs_hook=_unique_pairs,
                           parse_constant=_reject_json_constant)
     except (OSError, ValueError, RecursionError, UnicodeError) as error:
         raise InvalidInput() from error
@@ -132,7 +137,10 @@ def _check_result(status, *, context=None, duration_ms=None, endpoint=None, expe
             detail = text["http_unknown"]
         else:
             detail = text["http"].get(http_status, detail)
-    if isinstance(reason, str) and (http_status is not None or status in ("unreachable", "invalid_config")):
+    if isinstance(reason, str) and (
+        http_status is not None or status in ("unreachable", "invalid_config")
+        or (status == "not_api" and reason in SILENT_REASONS)
+    ):
         detail = text["reasons"].get(reason, detail)
     return {
         "result_version": 1,
@@ -149,20 +157,26 @@ def _check_result(status, *, context=None, duration_ms=None, endpoint=None, expe
 
 
 def _run_check(path, language=DEFAULT_LANGUAGE):
+    """Return the public result and, apart from it, a similar listed ID for text output only."""
     try:
         context, url, expected_model, timeout = _load_check_config(path)
     except InvalidInput as error:
-        return _check_result("invalid_config", context=error.context, reason=error.reason, language=language)
+        return _check_result("invalid_config", context=error.context, reason=error.reason, language=language), None
+    actual = execution_context()
+    if actual in SUPPORTED_CONTEXTS and actual != context:
+        # A mislabelled run would later look like evidence from the other system.
+        return _check_result("invalid_config", context=context, reason="context_mismatch", language=language), None
     started = time.monotonic()
     probe = inspect_endpoint(url, expected_model, timeout=timeout)
     status = probe["status"]
     if status == "invalid_config":
-        return _check_result(status, context=context, reason=probe.get("reason"), language=language)
+        return _check_result(status, context=context, reason=probe.get("reason"), language=language), None
+    similar = probe.get("similar_model") if status == "model_missing" else None
     return _check_result(
         status, context=context, duration_ms=int((time.monotonic() - started) * 1000),
         endpoint=probe.get("endpoint"), expected_model=expected_model,
         http_status=probe.get("http_status"), reason=probe.get("reason"), language=language,
-    )
+    ), similar if _safe_model_id(similar) else None
 
 
 def _demo_result(language=DEFAULT_LANGUAGE):
@@ -207,13 +221,6 @@ def _validate_snapshot(value):
         "endpoint_fingerprint": value.get("endpoint_fingerprint"),
         "expected_model_fingerprint": value.get("expected_model_fingerprint"),
     }
-
-
-def _read_snapshot(path, context):
-    value = _validate_snapshot(_read_json_file(path))
-    if value["context"] != context:
-        raise InvalidInput()
-    return value
 
 
 def _load_html_report(path):
@@ -281,7 +288,7 @@ def _load_html_report(path):
     return public
 
 
-def _display(result, as_json, language=DEFAULT_LANGUAGE):
+def _display(result, as_json, language=DEFAULT_LANGUAGE, similar_model=None):
     text = TEXT[language]
     if as_json:
         print(json.dumps(result, ensure_ascii=True, sort_keys=True))
@@ -289,10 +296,8 @@ def _display(result, as_json, language=DEFAULT_LANGUAGE):
         from .compare import ACTION_HINTS
         actions = ACTION_HINTS if language == "en" else FR_COMPARE_ACTIONS
         print(f"{text['comparison']}: {result['status']}")
-        for side in ("left", "right"):
-            snapshot = result.get(side)
-            if snapshot and snapshot.get("context") in SUPPORTED_CONTEXTS:
-                print(f"{snapshot['context']}: {snapshot['status']}")
+        for side, context in (("left", "windows"), ("right", "wsl")):
+            print(f"{context}: {result[side]['status']}")
         for action in result.get("actions", ()):
             hint = actions.get(action)
             if hint:
@@ -303,21 +308,29 @@ def _display(result, as_json, language=DEFAULT_LANGUAGE):
         context = result["context"] or text["unknown_context"]
         print(f"{context}: {result['status']}")
         print(result["detail"])
+        if similar_model:
+            print(text["similar_model"].format(name=similar_model))
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        # A limited console code page must not turn a finished check into a traceback.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     argv = list(sys.argv[1:] if argv is None else argv)
     presentation = language_from_argv(argv)
     text = TEXT[presentation]
+    # The raw formatter keeps one exit code per line.
+    layout = {"epilog": text["exit_codes"], "formatter_class": argparse.RawDescriptionHelpFormatter}
     parser = SafeParser(prog="python -m local_ai_doctor", description=text["description"],
-                        language=presentation, allow_abbrev=False)
+                        language=presentation, allow_abbrev=False, **layout)
     parser.add_argument("--version", action="version", version="Local AI Doctor " + __version__, help=text["version"])
     parser.add_argument("--lang", choices=LANGUAGES, default=DEFAULT_LANGUAGE, help=text["language"])
     commands = parser.add_subparsers(dest="command", required=True, title=text["commands"])
     sub = {}
     for name in ("check", "demo", "compare", "report"):
         command = commands.add_parser(name, help=text[name], description=text[name],
-                                      language=presentation, allow_abbrev=False)
+                                      language=presentation, allow_abbrev=False, **layout)
         # A subcommand override is optional; do not overwrite an explicit global switch.
         command.add_argument("--lang", choices=LANGUAGES, default=argparse.SUPPRESS, help=text["language"])
         if name != "report":
@@ -347,21 +360,26 @@ def main(argv=None):
     if args.command == "compare":
         from .compare import compare_snapshots
         readings = []
-        for path, context in ((args.windows, "windows"), (args.wsl, "wsl")):
+        for path in (args.windows, args.wsl):
             try:
-                readings.append(_read_snapshot(path, context))
+                readings.append(_validate_snapshot(_read_json_file(path)))
             except InvalidInput:
                 readings.append(None)
+        contexts = [reading and reading["context"] for reading in readings]
+        if contexts == ["wsl", "windows"]:
+            print(text["swapped"], file=sys.stderr)
+        readings = [reading if context == expected else None
+                    for reading, context, expected in zip(readings, contexts, SUPPORTED_CONTEXTS)]
         _display(compare_snapshots(*readings), args.json, language)
         # Malformed inputs still return 2, but the valid side remains visible.
         return 2 if any(reading is None for reading in readings) else 0
     try:
-        result = _run_check(args.config, language)
+        result, similar = _run_check(args.config, language)
     except Exception:
         # Keep unexpected probe errors from exposing input or server data in a traceback.
         print(text["check_failed"], file=sys.stderr)
         return 2
-    _display(result, args.json, language)
+    _display(result, args.json, language, similar)
     return 0 if result["status"] == "ok" else 2 if result["status"] == "invalid_config" else 1
 
 

@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 import ntpath
-import platform
 import queue
 import sys
 import threading
@@ -21,6 +20,7 @@ from .launcher_discovery import (
 from .launcher_favorites import FavoriteError, get_favorite, remove_favorite, set_favorite, validate_favorite
 from .presets import PRESETS
 from .probe import _local_target, fetch_model_catalog, inspect_endpoint, tidy_endpoint
+from .system_context import execution_context
 
 
 # Above the two seconds Windows can take to report a refused connection.
@@ -208,21 +208,6 @@ def _probe_hint(status, http_status, reason):
     if code is not None and 300 <= code <= 399:
         return "redirect_not_followed"
     return _API_HINTS.get(reason)
-
-
-def execution_context(platform_id=None, release=None, version=None):
-    """Report the actual OS or the WSL kernel, not the user-selected profile label."""
-    platform_id = sys.platform if platform_id is None else platform_id
-    if platform_id == "win32":
-        return "windows"
-    if platform_id == "darwin":
-        return "macos"
-    if platform_id.startswith("linux"):
-        release = platform.release() if release is None else release
-        version = platform.version() if version is None else version
-        kernel = f"{release} {version}".lower()
-        return "wsl" if "microsoft" in kernel or "wsl" in kernel else "linux"
-    return "other"
 
 
 @dataclass(frozen=True)

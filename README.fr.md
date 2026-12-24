@@ -8,7 +8,7 @@ Préversion publique · `0.3.0a5`
 
 ## Démarrer sous Windows
 
-Télécharge le **ZIP Windows x64** sur la [page de la version v0.3.0a5](https://github.com/Kripto156/local-ai-doctor-public/releases/tag/v0.3.0a5). Doctor nécessite Windows 10/11 x64. Si le **redistribuable Microsoft Visual C++ v14 (x64)** n’est pas déjà installé, installe-le séparément depuis [Microsoft Learn](https://learn.microsoft.com/fr-fr/cpp/windows/latest-supported-vc-redist). Consulte les [prérequis Windows](WINDOWS_RUNTIME.md#fran%C3%A7ais) pour les détails. Pas besoin d’installer Python.
+Télécharge le **ZIP Windows x64** sur la [page de la version v0.3.0a5](https://github.com/KrPdev/local-ai-doctor-public/releases/tag/v0.3.0a5). Doctor nécessite Windows 10/11 x64. Si le **redistribuable Microsoft Visual C++ v14 (x64)** n’est pas déjà installé, installe-le séparément depuis [Microsoft Learn](https://learn.microsoft.com/fr-fr/cpp/windows/latest-supported-vc-redist). Consulte les [prérequis Windows](WINDOWS_RUNTIME.md#fran%C3%A7ais) pour les détails. Pas besoin d’installer Python.
 
 1. Dans l’Explorateur, clique sur **Extraire tout** pour décompresser l’archive portable Windows x64 dans un nouveau dossier. Ouvre **LocalAIDoctor** et double-clique sur **LocalAIDoctor.exe**. Garde le dossier **`_internal`** à côté de l’EXE.
 2. Au premier lancement, la fenêtre est en **anglais** par défaut. Choisis **Français** dans le sélecteur pour changer de langue.

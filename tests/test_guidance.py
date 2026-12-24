@@ -158,6 +158,16 @@ class TolerantHeadersTest(unittest.TestCase):
                 self.assertEqual(probe.inspect_endpoint(URL, "demo")["status"], "ok")
 
 
+    def test_contradictory_lengths_are_refused(self):
+        body = json.dumps({"data": [{"id": "demo"}]}).encode()
+        twice = f"HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body
+        chunked = http(b"%x\r\n%s\r\n0\r\n\r\n" % (len(body), body),
+                       headers={"Transfer-Encoding": "chunked", "Content-Length": str(len(body))}, length=False)
+        for response in (twice, chunked):
+            with patch.object(probe.socket, "socket", side_effect=Sockets(MemorySocket(response))):
+                self.assertEqual(probe.inspect_endpoint(URL, "demo")["reason"], "invalid_http_response")
+
+
 class SilentServiceTest(unittest.TestCase):
     def test_an_open_but_silent_port_is_explained(self):
         for language in cli_text.LANGUAGES:
@@ -192,9 +202,17 @@ class SavedReportTest(CommandLineCase):
 
     def test_nt_object_paths_are_refused_like_other_device_paths(self):
         with patch.object(cli.os, "open", side_effect=AssertionError("unexpected file access")):
-            for path in ("\\??\\C:\\report.json", "/??/C:/report.json", "\\\\?\\C:\\report.json"):
+            for path in ("\\??\\C:\\report.json", "/??/C:/report.json", "\\\\?\\C:\\report.json",
+                         "\\\\server\\share\\report.json", "//server/share/report.json"):
                 with self.subTest(path=path), self.assertRaises(cli.InvalidInput):
                     cli._read_json_file(path)
+
+
+class UnexpectedFailureTest(CommandLineCase):
+    def test_an_internal_error_returns_two_without_details(self):
+        with patch.object(cli, "_run_check", side_effect=RuntimeError("private detail")):
+            code, output, errors = self.run_cli("check", "--config", "any.json")
+        self.assertEqual((code, output, errors), (2, "", cli_text.TEXT["en"]["check_failed"] + "\n"))
 
 
 class HtmlAdviceTest(unittest.TestCase):

@@ -17,6 +17,8 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
+from local_ai_doctor import __version__
+
 
 ROOT = Path(__file__).resolve().parents[1]
 PIP = ("-I", "-B", "-m", "pip", "--isolated", "--disable-pip-version-check")
@@ -40,7 +42,7 @@ class PackagingSmokeTest(unittest.TestCase):
             scratch = Path(directory)
             source = scratch / "source"
             source.mkdir()
-            for filename in ("pyproject.toml", "README.md"):
+            for filename in ("pyproject.toml", "README.md", "LICENSE"):
                 shutil.copyfile(ROOT / filename, source / filename)
             shutil.copytree(
                 ROOT / "local_ai_doctor", source / "local_ai_doctor",
@@ -61,7 +63,8 @@ class PackagingSmokeTest(unittest.TestCase):
                 metadata_name = next(name for name in names if name.endswith(".dist-info/METADATA"))
                 metadata = BytesParser(policy=policy.default).parsebytes(contents.read(metadata_name))
                 self.assertEqual(metadata["Name"], "local-ai-doctor")
-                self.assertEqual(metadata["Version"], "0.3.0a5")
+                self.assertEqual(metadata["Version"], __version__)
+                self.assertEqual(metadata["License-Expression"], "MIT")
                 self.assertEqual(metadata["Requires-Python"], ">=3.9")
                 self.assertEqual(metadata.get_all("Requires-Dist", []), [])
                 self.assertIn("local_ai_doctor/__main__.py", names)
@@ -94,7 +97,7 @@ class PackagingSmokeTest(unittest.TestCase):
             cli_version = self.run_child(str(entry), "--version", cwd=scratch).strip()
             gui_version = self.run_child(str(python), "-I", "-B", "-m", "local_ai_doctor.gui",
                                          "--version", cwd=scratch).strip()
-            self.assertEqual(cli_version, "Local AI Doctor 0.3.0a5")
+            self.assertEqual(cli_version, "Local AI Doctor " + __version__)
             self.assertEqual(gui_version, cli_version)
             self.assertEqual(installed, module)
             self.assertEqual(installed["mode"], "demo")

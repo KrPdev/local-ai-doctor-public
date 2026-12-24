@@ -1,17 +1,43 @@
 [build-system]
-requires = ["setuptools>=61", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "local-ai-doctor"
-version = "0.3.0a5"
+dynamic = ["version"]
 description = "One-shot diagnostic for a configured local model API."
 readme = "README.md"
 requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "KrPdev" }]
+keywords = ["local-ai", "llm", "diagnostics", "openai-compatible", "windows", "wsl"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Environment :: Win32 (MS Windows)",
+    "Natural Language :: English",
+    "Natural Language :: French",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: System :: Networking :: Monitoring",
+]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/KrPdev/local-ai-doctor-public"
+Repository = "https://github.com/KrPdev/local-ai-doctor-public"
+Issues = "https://github.com/KrPdev/local-ai-doctor-public/issues"
 
 [project.scripts]
 local-ai-doctor = "local_ai_doctor.__main__:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "local_ai_doctor.__version__" }
 
 [tool.setuptools]
 packages = ["local_ai_doctor"]

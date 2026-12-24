@@ -329,13 +329,13 @@ class CliTest(unittest.TestCase):
             self.assertEqual(html, "")
         probe.assert_not_called()
 
-    def test_version_identifies_private_alpha_without_network(self):
+    def test_version_is_shown_without_network(self):
         stdout = io.StringIO()
         with patch.object(cli, "inspect_endpoint") as probe:
             with contextlib.redirect_stdout(stdout), self.assertRaises(SystemExit) as caught:
                 cli.main(["--version"])
         self.assertEqual(caught.exception.code, 0)
-        self.assertIn("0.3.0a5", stdout.getvalue())
+        self.assertIn(cli.__version__, stdout.getvalue())
         probe.assert_not_called()
 
     def test_english_by_default_and_explicit_french_before_or_after_subcommand(self):

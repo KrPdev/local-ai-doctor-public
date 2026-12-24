@@ -15,22 +15,27 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import urlsplit
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
 APP = "LocalAIDoctor"
 RUNTIME_NOTICE_HASHES = {
-    "OpenSSL-3.0.16-LICENSE.txt": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a",
     "Tcl-8.6.15-license.terms": "c0a69a2bfd757361ec7e6143973b103c90409316b49e9c88db26ad6388e79f16",
-    "XZ-5.2.5-COPYING": "bcb02973ef6e87ea73d331b3a80df7748407f17efdb784b61b47e0e610d3bb5c",
-    "libmpdec-4.0.0-COPYRIGHT.txt": "2713324211652ce4a60e6e21e54f9dc3004299e591b0933a352f1a89c5fb53c2",
     "zlib-1.3.1-LICENSE.txt": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243",
     "PyInstaller-6.22.3-COPYING.txt": "0598064c7d2718e38d7914a7d08343b2fa008e3bea9ebba2aa7a6ffa5900dd64",
 }
 LOCK = TOOLS / "requirements-windows-build.txt"
+# Doctor speaks plain HTTP to loopback and hashes with the built-in _sha2 module.
+# Leaving these optional modules out also leaves out OpenSSL, liblzma and libmpdec.
+EXCLUDED_MODULES = ("ssl", "_ssl", "_hashlib", "lzma", "_lzma", "bz2", "_bz2",
+                    "decimal", "_decimal", "_pydecimal")
+# One fixed date (2026-01-01 UTC) for the executable and ZIP entries, so that the
+# same sources and tools give the same bytes.
+BUILD_EPOCH = 1767225600
 
 
 def package_version():
@@ -73,16 +78,13 @@ def require_windows_build_host():
     ):
         raise RuntimeError("The reviewed portable runtime is Windows x64 CPython 3.13.4. Use it or update the runtime notice inventory before building.")
     try:
-        import ssl
         import tkinter
         import zlib
-        from decimal import __libmpdec_version__
         from tkinter import filedialog, ttk  # noqa: F401
-        versions = (tkinter.Tcl().eval("info patchlevel"), ssl.OPENSSL_VERSION.split()[1],
-                    zlib.ZLIB_RUNTIME_VERSION, __libmpdec_version__)
+        versions = (tkinter.Tcl().eval("info patchlevel"), zlib.ZLIB_RUNTIME_VERSION)
     except Exception as error:
         raise RuntimeError("Use the official reviewed CPython 3.13.4 x64 installer with its bundled runtime libraries.") from error
-    if versions != ("8.6.15", "3.0.16", "1.3.1", "4.0.0"):
+    if versions != ("8.6.15", "1.3.1"):
         raise RuntimeError("The bundled runtime differs from the reviewed notices. Review the dependency versions first.")
     license_path = Path(sys.base_prefix) / "LICENSE.txt"
     if not license_path.is_file():
@@ -112,6 +114,8 @@ def build_env(stage):
            if k.upper() not in excluded and not k.upper().startswith(("PIP_", "PYTHON"))}
     env["PIP_CONFIG_FILE"] = os.devnull
     env["PYINSTALLER_CONFIG_DIR"] = str(stage / "pyinstaller-cache")
+    env["PYTHONHASHSEED"] = "0"
+    env["SOURCE_DATE_EPOCH"] = str(BUILD_EPOCH)
     return env
 
 
@@ -414,10 +418,13 @@ def build(output_dir, wheelhouse, signing=None, system_win_runtime=False):
 
         resource = stage / "version-info.txt"
         resource.write_text(windows_version_resource(version), encoding="utf-8")
-        run([python, "-I", "-B", "-m", "PyInstaller", "--onedir", "--windowed",
+        # Like -I without -E: build_env already removed every ambient PYTHON* variable,
+        # and -E would ignore the fixed hash seed that orders base_library.zip.
+        run([python, "-s", "-P", "-B", "-m", "PyInstaller", "--onedir", "--windowed",
              "--noupx", "--clean", "--noconfirm", "--name", APP,
              "--paths", source, "--distpath", stage / "dist", "--workpath", stage / "work",
-             "--specpath", stage, "--version-file", resource, entry], stage,
+             "--specpath", stage, "--version-file", resource,
+             *(f"--exclude-module={name}" for name in EXCLUDED_MODULES), entry], stage,
             bundled_only=system_win_runtime)
 
         bundle = stage / "dist" / APP
@@ -438,10 +445,13 @@ def build(output_dir, wheelhouse, signing=None, system_win_runtime=False):
         exe_hash = sha256_file(exe)
         write_portable_guides(bundle, version, signed=signing is not None, system_win_runtime=system_win_runtime)
         staged_zip = stage / archive_name
-        with ZipFile(staged_zip, "x", ZIP_DEFLATED) as archive:
+        with ZipFile(staged_zip, "x") as archive:
             for path in sorted(bundle.rglob("*")):
                 if path.is_file():
-                    archive.write(path, path.relative_to(bundle.parent).as_posix())
+                    entry_info = ZipInfo(path.relative_to(bundle.parent).as_posix(),
+                                         time.gmtime(BUILD_EPOCH)[:6])
+                    entry_info.external_attr = 0o644 << 16
+                    archive.writestr(entry_info, path.read_bytes(), ZIP_DEFLATED)
         with ZipFile(staged_zip) as archive:
             if archive.testzip() is not None:
                 raise ValueError("The ZIP failed validation.")

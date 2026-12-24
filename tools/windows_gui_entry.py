@@ -1,5 +1,6 @@
 """Private entry point for the Windows portable GUI, never an installer."""
 
+import hashlib
 import sys
 
 from local_ai_doctor import __version__
@@ -63,6 +64,9 @@ def main():
             window._language_changed()
             root.update_idletasks()
             if window.diagnose_button.cget("text") != STRINGS["fr"]["diagnose"]:
+                return 1
+            # The build leaves out OpenSSL: fingerprints must work with the built-in SHA-256.
+            if hashlib.sha256(b"abc").hexdigest()[:16] != "ba7816bf8f01cfea":
                 return 1
             ok = root.state() == "withdrawn" and root.title() == "Local AI Doctor " + __version__
             return 0 if ok and (not system_runtime or _windows_system_runtime_loaded()) else 1

@@ -21,12 +21,12 @@ does not by itself establish permission to distribute Microsoft files publicly.
 
 These exact supplemental copies ship in the ZIP under `third_party/`:
 
-- **OpenSSL 3.0.16 (Apache 2.0)**: [OpenSSL-3.0.16-LICENSE.txt](third_party/OpenSSL-3.0.16-LICENSE.txt) ([pinned upstream text](https://raw.githubusercontent.com/openssl/openssl/openssl-3.0.16/LICENSE.txt)).
 - **Tcl 8.6.15**: [Tcl-8.6.15-license.terms](third_party/Tcl-8.6.15-license.terms) ([pinned upstream text](https://raw.githubusercontent.com/tcltk/tcl/core-8-6-15/license.terms)).
-- **XZ Utils 5.2.5 / liblzma (upstream scope explained in COPYING)**: [XZ-5.2.5-COPYING](third_party/XZ-5.2.5-COPYING) ([pinned upstream text](https://raw.githubusercontent.com/python/cpython-source-deps/xz-5.2.5/COPYING)).
-- **mpdecimal 4.0.0 / libmpdec (BSD-2-Clause; used by _decimal.pyd)**: [libmpdec-4.0.0-COPYRIGHT.txt](third_party/libmpdec-4.0.0-COPYRIGHT.txt) ([pinned upstream text](https://raw.githubusercontent.com/python/cpython-source-deps/mpdecimal-4.0.0/COPYRIGHT.txt)).
 - **zlib 1.3.1**: [zlib-1.3.1-LICENSE.txt](third_party/zlib-1.3.1-LICENSE.txt) ([pinned upstream text](https://raw.githubusercontent.com/madler/zlib/v1.3.1/LICENSE)).
 - **PyInstaller 6.22.3 (including its bootloader exception and runtime-hook terms)**: [PyInstaller-6.22.3-COPYING.txt](third_party/PyInstaller-6.22.3-COPYING.txt) ([pinned upstream text](https://raw.githubusercontent.com/pyinstaller/pyinstaller/v6.22.3/COPYING.txt)).
+
+The build leaves out Python's optional `ssl`, `_hashlib`, `lzma`, `bz2` and `decimal`
+modules, so the bundle contains no OpenSSL, liblzma, bzip2 or libmpdec binary.
 
 If the packaging tool or bundled runtime changes, review the applicable notices
 again rather than reusing this inventory blindly. These notes concern the portable

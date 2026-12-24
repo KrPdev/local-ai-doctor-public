@@ -22,7 +22,7 @@ jobs:
       matrix:
         # ubuntu-latest (26.04) no longer offers Python 3.9.
         os: [windows-latest, ubuntu-24.04]
-        python: ["3.9", "3.13"]
+        python: ["3.9", "3.13", "3.14"]
     steps:
       # Actions are pinned to a commit, because a tag can be moved.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,7 +32,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install the packaging test tools
-        run: python -m pip install "setuptools>=61" wheel
+        run: python -m pip install "setuptools>=77" wheel
       - name: Run every test, including loopback and packaging
         env:
           LOCAL_AI_DOCTOR_LOOPBACK_TESTS: "1"

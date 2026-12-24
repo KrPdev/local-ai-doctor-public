@@ -4,6 +4,7 @@
 config.local.json
 *.local.json
 *.local.jsonl
+*.local.html
 *.log
 *.db
 *.db-*

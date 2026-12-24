@@ -1,13 +1,13 @@
 # Vérification sur un deuxième PC
 
-**Préversion publique `0.3.0a5` : checklist à exécuter.** Ce document n’est pas un résultat de test. L’objectif est de vérifier qu’une autre personne peut lancer Doctor depuis une copie propre et comprendre ce qu’il indique. Aucun abonnement, compte, moteur IA, GPU ou accès Internet n’est nécessaire après réception de l’archive. Choisis l’essai du **portable Windows** ou le parcours **depuis les sources** (Python 3.9+). Ils se notent séparément.
+**Préversion publique `0.3.0a6` : checklist à exécuter.** Ce document n’est pas un résultat de test. L’objectif est de vérifier qu’une autre personne peut lancer Doctor depuis une copie propre et comprendre ce qu’il indique. Aucun abonnement, compte, moteur IA, GPU ou accès Internet n’est nécessaire après réception de l’archive. Choisis l’essai du **portable Windows** ou le parcours **depuis les sources** (Python 3.9+). Ils se notent séparément.
 
 ## Portable Windows x64 : essai sur un autre PC sans Python
 
 Le but est d’essayer **l’archive portable**, pas les sources. Si possible, utilise un autre PC Windows x64, ou un environnement de test Windows propre sans Python installé ; ne désinstalle rien pour cocher une case. Note séparément un lancement visible sur ton PC Windows habituel, le test masqué du build et l’essai sur un deuxième PC sans Python. Masquer Python du `PATH` sur la machine de build ne remplace aucun de ces essais.
 
 - [ ] J’ai comparé le SHA-256 de l’archive avec l’empreinte reçue, puis j’ai utilisé **Extraire tout** sans séparer les fichiers. Si une protection bloque l’archive ou le binaire, je note le message sans la désactiver.
-- [ ] En double-cliquant sur **LocalAIDoctor.exe**, la fenêtre apparaît et le titre indique `0.3.0a5`, sans installation ou demande d’administration.
+- [ ] En double-cliquant sur **LocalAIDoctor.exe**, la fenêtre apparaît et le titre indique `0.3.0a6`, sans installation ou demande d’administration.
 - [ ] La fenêtre affiche Windows et l’anglais par défaut au premier lancement. Je peux passer en français depuis le sélecteur, choisir un moteur et modifier un champ sans lancer de diagnostic ; aucun moteur n’a été démarré.
 - [ ] Je ferme la fenêtre sans cliquer sur **Voir les modèles**, **Diagnostiquer** ou **Démarrer [moteur]**. L’essai suffit pour vérifier l’ouverture, pas l’API d’un moteur.
 
@@ -44,7 +44,7 @@ python3 -m unittest discover -s tests -v
 python3 -m local_ai_doctor report --input examples/demo.result.json --lang fr > demo-report.local.html
 ```
 
-- [ ] Le numéro de version affiché par Doctor est `0.3.0a5`.
+- [ ] Le numéro de version affiché par Doctor est `0.3.0a6`.
 - [ ] L’aide présente `demo`, `check`, `compare` et `report`.
 - [ ] La démo sort avec le code 0 et affiche `"mode":"demo"`, `"status":"ok"` et `"network_used":false` (les espaces peuvent varier).
 - [ ] La suite de tests se termine sans échec. Note le nombre exécuté et le nombre éventuellement ignoré.

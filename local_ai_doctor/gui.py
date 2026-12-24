@@ -1,6 +1,6 @@
 """An optional native UI for one local model-list check; no GUI is imported at startup."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 import ntpath
 import queue
 import sys
@@ -19,7 +19,7 @@ from .launcher_discovery import (
 )
 from .launcher_favorites import FavoriteError, get_favorite, remove_favorite, set_favorite, validate_favorite
 from .presets import PRESETS
-from .probe import _local_target, fetch_model_catalog, inspect_endpoint, tidy_endpoint
+from .probe import _local_target, _safe_model_id, fetch_model_catalog, inspect_endpoint, tidy_endpoint
 from .system_context import execution_context
 
 
@@ -48,6 +48,13 @@ STRINGS = {
         "catalog_partial": "Cette liste est partielle.",
         "catalog_empty": "L’API locale répond, mais ne liste aucun modèle. Ce n’est pas une erreur de connexion.",
         "catalog_no_match": "Aucune suggestion pour ce filtre. Efface le filtre pour revoir la liste.",
+        "catalog_no_match_partial": "Pas dans la partie affichée de la liste. Saisis l’identifiant exact : « Diagnostiquer » vérifie toute la liste reçue.",
+        "copy": "Copier le résultat", "copied": "Résultat copié, sans adresse ni nom de modèle.",
+        "copy_failed": "Copie impossible.",
+        "similar_model": "Identifiant proche dans la liste : {name}. Si c’est le modèle voulu, saisis ce nom exact.",
+        "no_file": "Choisis d’abord un fichier de profil JSON.",
+        "invalid_profile": "Ce fichier n’est pas un profil Doctor lisible. Pars de l’un des exemples fournis avec Doctor.",
+        "failed_portable": "Le diagnostic n’a pas pu être terminé. Relance Doctor, puis refais le contrôle.",
         "catalog_invalid": "Indique une adresse HTTP locale avec port et /v1.",
         "catalog_failed": "Liste indisponible. Tu peux saisir l’identifiant.",
         "results": "Résultat", "http": "Réponse HTTP", "listed": "Liste des modèles",
@@ -109,6 +116,13 @@ STRINGS = {
         "catalog_partial": "This list is partial.",
         "catalog_empty": "The local API responded but lists no models. This is not a connection error.",
         "catalog_no_match": "No suggestions match. Clear the filter to see the list again.",
+        "catalog_no_match_partial": "Not in the displayed part of the list. Enter the exact ID: Diagnose checks the whole list received.",
+        "copy": "Copy result", "copied": "Result copied, without address or model name.",
+        "copy_failed": "Could not copy.",
+        "similar_model": "Similar ID in the list: {name}. If that is the model you want, enter this exact name.",
+        "no_file": "Choose a JSON profile file first.",
+        "invalid_profile": "This file is not a readable Doctor profile. Start from one of the examples provided with Doctor.",
+        "failed_portable": "The check did not finish. Restart Doctor, then check again.",
         "catalog_invalid": "Enter a local HTTP address with a port and /v1.",
         "catalog_failed": "Model list unavailable. You can enter the ID yourself.",
         "results": "Result", "http": "HTTP response", "listed": "Model list",
@@ -157,7 +171,7 @@ STRINGS = {
 _TRANSPORT_STATUSES = {"ok", "model_missing", "not_api", "unreachable", "invalid_config"}
 _SAFE_HTTP_HINTS = {401: "auth_required", 403: "forbidden", 404: "wrong_route", 429: "rate_limited"}
 _CONNECT_HINTS = {"connect_refused", "connect_timeout", "connect_failed"}
-_INPUT_HINTS = {"invalid_address", "invalid_model", "invalid_timeout"}
+_INPUT_HINTS = {"invalid_address", "invalid_model", "invalid_timeout", "no_file", "invalid_profile"}
 _API_HINTS = {
     "http_timeout": "http_timeout",
     "http_interrupted": "http_interrupted",
@@ -185,6 +199,7 @@ def _safe_probe_reason(status, reason):
     if (
         (status == "unreachable" and reason in _CONNECT_HINTS) or (status == "not_api" and reason in _API_HINTS)
         or (status == "invalid_config" and reason in _INPUT_HINTS)
+        or (status == "model_missing" and reason == "model_catalog_empty")
     ):
         return reason
     return None
@@ -198,6 +213,8 @@ def _probe_hint(status, http_status, reason):
     reason = _safe_probe_reason(status, reason)
     if status in ("unreachable", "invalid_config"):
         return reason
+    if status == "model_missing" and reason is not None:
+        return "catalog_empty"
     if status != "not_api":
         return None
     code = _safe_http_status(http_status)
@@ -224,6 +241,8 @@ class Diagnosis:
     http_status: Optional[int] = None
     hint: Optional[str] = None
     reason: Optional[str] = None
+    # Shown in the window only: never copied, logged or saved.
+    similar_model: Optional[str] = field(default=None, repr=False, compare=False)
 
 
 def run_diagnostic(submission, context, *, load_profile=_load_check_config, probe=inspect_endpoint):
@@ -231,7 +250,7 @@ def run_diagnostic(submission, context, *, load_profile=_load_check_config, prob
     try:
         if submission.mode == "file":
             if not submission.config_path:
-                return Diagnosis("invalid_config")
+                return Diagnosis("invalid_config", reason="no_file")
             profile, endpoint, expected_model, timeout = load_profile(submission.config_path)
             if profile != context:
                 return Diagnosis("context_mismatch")
@@ -248,10 +267,12 @@ def run_diagnostic(submission, context, *, load_profile=_load_check_config, prob
         http_status = _safe_http_status(result.get("http_status"))
         reason = _safe_probe_reason(status, result.get("reason"))
         hint = _probe_hint(status, http_status, reason)
-        # Deliberately discard the endpoint, model identifiers and all free text.
-        return Diagnosis(status, http_status, hint, reason)
+        similar = result.get("similar_model") if status == "model_missing" else None
+        # Deliberately discard the endpoint, the listed models and all free text.
+        return Diagnosis(status, http_status, hint, reason, similar if _safe_model_id(similar) else None)
     except InvalidInput as error:
-        return Diagnosis("invalid_config", reason=_safe_probe_reason("invalid_config", error.reason))
+        reason = _safe_probe_reason("invalid_config", error.reason)
+        return Diagnosis("invalid_config", reason=reason or "invalid_profile")
     except Exception:
         return Diagnosis("failed")
 
@@ -290,7 +311,11 @@ def result_text(result, context, lang):
         hint = _unreachable_hint(context, lang, result.reason)
     else:
         key = _probe_hint(result.status, result.http_status, result.reason) or result.hint or result.status
+        if key == "failed" and getattr(sys, "frozen", False):
+            key = "failed_portable"
         hint = t.get(key, t["failed"])
+    if result.similar_model:
+        hint += " " + t["similar_model"].format(name=result.similar_model)
     return http, model_list, model, hint
 
 
@@ -349,7 +374,7 @@ LAUNCHER_STRINGS = {
         "favorite_found": "Favori de {engine} : {file}.",
         "favorite_saved": "Favori de {engine} enregistré sur ce PC.",
         "favorite_removed": "Favori retiré. Le fichier du moteur n’a pas été modifié.",
-        "favorite_stale": "Le fichier du favori a changé ou n’est plus disponible. Vérifie-le et enregistre à nouveau un lanceur de confiance.",
+        "favorite_stale": "Le fichier du favori a changé ou n’est plus disponible, par exemple après une mise à jour du moteur. Vérifie-le et enregistre à nouveau un lanceur de confiance. {path}",
         "favorite_failed": "Impossible d’accéder au favori sur ce PC.",
         "favorite_confirm": "Demander le démarrage de {engine} avec ce fichier ?\n\n{path}\n\nNe poursuis que si tu reconnais ce lanceur.",
         "favorite_replace_confirm": "Remplacer le favori de {engine} par ce fichier ?\n\n{path}",
@@ -369,6 +394,11 @@ LAUNCHER_STRINGS = {
         "unreachable": "Connexion locale refusée. Vérifie le port ; ce résultat ne prouve pas que le moteur est arrêté.",
         "unreachable_ready": "Connexion locale refusée. Vérifie le port ; si tu sais que le moteur est arrêté, tu peux demander son démarrage.",
         "invalid": "Ce fichier ne peut pas être utilisé. Choisis un lanceur de confiance sur ce PC.",
+        "script_name": "Doctor n’ouvre pas un .bat ou .cmd dont le chemin contient des accents, des parenthèses ou des symboles. Ouvre-le toi-même ou déplace son dossier.",
+        "nonlocal_drive": "Doctor n’ouvre un lanceur que depuis un disque interne de ce PC. Ouvre ce fichier toi-même.",
+        "reparse_point": "Ce chemin passe par un lien ou un fichier en ligne, que Doctor n’ouvre pas. Choisis le vrai fichier local.",
+        "already_requested": "Démarrage déjà demandé. Le moteur charge peut-être encore : refais un contrôle plus tard, ou ouvre son lanceur toi-même.",
+        "favorite_not_saved": "Ce lanceur n’a pas pu être enregistré. Aucun favori n’a été modifié.",
         "requested": "Demande de démarrage envoyée. Quand le moteur est prêt, relance toi-même un contrôle.",
         "failed": "Demande de démarrage impossible. Ouvre le lanceur toi-même ou choisis-en un autre.",
     },
@@ -390,7 +420,7 @@ LAUNCHER_STRINGS = {
         "favorite_found": "{engine} favorite: {file}.",
         "favorite_saved": "{engine} favorite saved on this computer.",
         "favorite_removed": "Favorite removed. The engine’s file was not changed.",
-        "favorite_stale": "The favorite file changed or is no longer available. Review it and save a trusted launcher again.",
+        "favorite_stale": "The favorite file changed or is no longer available, for example after an engine update. Review it and save a trusted launcher again. {path}",
         "favorite_failed": "Doctor could not access the favorite on this computer.",
         "favorite_confirm": "Request startup of {engine} with this file?\n\n{path}\n\nOnly continue if you recognize this launcher.",
         "favorite_replace_confirm": "Replace the {engine} favorite with this file?\n\n{path}",
@@ -410,6 +440,11 @@ LAUNCHER_STRINGS = {
         "unreachable": "Local connection refused. Check the port; this does not prove that the engine is stopped.",
         "unreachable_ready": "Local connection refused. Check the port; if you know the engine is stopped, you can request a start.",
         "invalid": "Doctor cannot use that file. Choose a trusted launcher on this PC.",
+        "script_name": "Doctor does not open a .bat or .cmd whose path contains accents, parentheses or symbols. Open it yourself or move its folder.",
+        "nonlocal_drive": "Doctor opens a launcher only from an internal drive of this PC. Open this file yourself.",
+        "reparse_point": "This path goes through a link or an online-only file, which Doctor does not open. Choose the actual local file.",
+        "already_requested": "Start already requested. The engine may still be loading: check again later, or open its launcher yourself.",
+        "favorite_not_saved": "This launcher could not be saved. No favorite was changed.",
         "requested": "Start requested. When the engine is ready, run the check again yourself.",
         "failed": "Could not request a start. Open the launcher yourself or choose another one.",
     },
@@ -458,7 +493,9 @@ class DoctorWindow:
         self._discovery_paths = ()
         self._discovery_partial = False
         self._favorite = self._favorite_feedback = None
+        self._stale_path = ""
         self._favorite_removable = self._favorite_confirming = False
+        self.show_result = None
         self._catalog_revision = 0
         self._loading_revision = None
         self._model_ids = ()
@@ -550,7 +587,7 @@ class DoctorWindow:
         self.diagnose_button = self._caption(ttk.Button, frame, "diagnose", command=self._start)
         self.diagnose_button.grid(row=5, sticky="w", pady=(0, 10))
 
-        findings = self._caption(ttk.LabelFrame, frame, "results", padding=8)
+        findings = self.findings = self._caption(ttk.LabelFrame, frame, "results", padding=8)
         findings.grid(row=6, sticky="ew")
         findings.columnconfigure(1, weight=1)
         for row, key in enumerate(("http", "listed", "match")):
@@ -558,6 +595,10 @@ class DoctorWindow:
             ttk.Label(findings, textvariable=self.outputs[row], wraplength=260).grid(row=row, column=1, sticky="w")
         self._caption(ttk.Label, findings, "next").grid(row=3, columnspan=2, sticky="w", pady=(6, 0))
         ttk.Label(findings, textvariable=self.outputs[3], wraplength=510).grid(row=4, columnspan=2, sticky="w")
+        self.copy_button = self._caption(ttk.Button, findings, "copy", command=self._copy_result, state="disabled")
+        self.copy_button.grid(row=5, column=0, sticky="w", pady=(6, 0))
+        self.copy_state = tk.StringVar(root, "")
+        ttk.Label(findings, textvariable=self.copy_state).grid(row=5, column=1, sticky="w", padx=(8, 0), pady=(6, 0))
 
         launcher_panel = self._caption(ttk.LabelFrame, frame, "heading", launcher_text=True, padding=8)
         launcher_panel.grid(row=7, sticky="ew", pady=(8, 0))
@@ -573,12 +614,13 @@ class DoctorWindow:
             ttk.Button, launcher_panel, "cancel_folder", launcher_text=True, command=self._cancel_launcher_search)
         self.choose_launcher_button = self._caption(
             ttk.Button, launcher_panel, "choose", launcher_text=True, command=self._choose_launcher)
-        self.launch_engine_button = self._caption(
-            ttk.Button, launcher_panel, "start_plain", launcher_text=True, command=self._launch_engine)
         self.found_launcher_box = ttk.Combobox(launcher_panel, state="readonly", values=())
         self.found_launcher_box.bind("<<ComboboxSelected>>", self._found_launcher_selected)
         self.use_found_launcher_button = self._caption(
             ttk.Button, launcher_panel, "use_found", launcher_text=True, command=self._use_found_launcher)
+        # Tab follows creation order: Start comes after the launchers that were found.
+        self.launch_engine_button = self._caption(
+            ttk.Button, launcher_panel, "start_plain", launcher_text=True, command=self._launch_engine)
         if self._launcher_supported:
             self.find_launcher_button.grid(row=1, column=0, sticky="w", padx=(0, 8))
             self.folder_launcher_button.grid(row=1, column=1, sticky="w", padx=(0, 8))
@@ -729,6 +771,8 @@ class DoctorWindow:
         if current and status in ("ok", "model_missing", "not_api", "unreachable"):
             if self._launcher_feedback in ("requested", "failed"):
                 self._launcher_feedback = None
+            if status != "unreachable":
+                self._launcher_attempted = False  # The engine answered, so a later refusal is a new situation.
         # Do not offer Start after timeouts, an HTTP reply (including errors),
         # post-connect failures or incomplete/unknown transport evidence.
         self._launcher_unreachable = (
@@ -758,6 +802,8 @@ class DoctorWindow:
             hint = "port_scope" if self._launcher_engine else "scope"
         elif self._launcher_feedback:
             hint = self._launcher_feedback
+        elif self._launcher_unreachable and self._launcher_attempted:
+            hint = "already_requested"
         elif self._launcher_unreachable:
             hint = "unreachable_ready" if self._launcher_path else "unreachable"
         else:
@@ -881,7 +927,7 @@ class DoctorWindow:
                     self._discovery_feedback = "folder_cancelled"
                 elif isinstance(result, FolderSearchResult) and result.status in ("ok", "partial"):
                     self._discovery_partial = result.status == "partial"
-                    self._show_launcher_candidates(result.paths, "folder_empty")
+                    self._show_launcher_candidates(result.paths, "script_name" if result.refused else "folder_empty")
                 else:
                     self._discovery_feedback = (
                         "folder_invalid" if isinstance(result, FolderSearchResult)
@@ -919,9 +965,10 @@ class DoctorWindow:
         # Findings can change between lookup and use. Validate again before binding.
         try:
             chosen = validate_launcher_path(path)
-        except LauncherError:
+        except LauncherError as error:
             self._launcher_path = None
-            self._launcher_feedback = "invalid"
+            specific = error.code in ("script_name", "nonlocal_drive", "reparse_point")
+            self._launcher_feedback = error.code if specific else "invalid"
         else:
             if chosen != self._launcher_path:
                 self._launcher_attempted = False
@@ -946,11 +993,13 @@ class DoctorWindow:
             return
         hint = self._favorite_feedback or ("favorite_found" if self._favorite is not None else "favorite_idle")
         self.favorite_state.set(self.launcher_t[hint].format(
-            engine=target[0], file=ntpath.basename(self._favorite.path) if self._favorite else ""))
+            engine=target[0], file=ntpath.basename(self._favorite.path) if self._favorite else "",
+            path=self._stale_path).rstrip())
 
     def _favorite_error(self, error):
         if error.code in ("stale", "invalid"):
             self._favorite_feedback = "favorite_stale"
+            self._stale_path = getattr(error, "path", "")
             self._favorite_removable = True
         else:
             self._favorite_feedback = "favorite_failed"
@@ -1002,14 +1051,20 @@ class DoctorWindow:
                 return
         if target != self._sync_launcher_scope() or path != self._launcher_path or not self._favorite_can_act(target):
             return
+        existing = self._favorite_removable
         try:
             favorite = set_favorite(target[0], path)
             if getattr(favorite, "engine", None) != target[0] or type(getattr(favorite, "path", None)) is not str:
                 raise FavoriteError("invalid")
             self._favorite = favorite
         except FavoriteError as error:
-            self._favorite = None
-            self._favorite_error(error)
+            if error.code == "invalid":
+                # The chosen file was refused before writing: any earlier favorite is untouched.
+                self._favorite_feedback = "favorite_not_saved"
+                self._favorite_removable = existing
+            else:
+                self._favorite = None
+                self._favorite_error(error)
         else:
             self._favorite_removable = True
             self._favorite_feedback = "favorite_saved"
@@ -1128,7 +1183,8 @@ class DoctorWindow:
         query = self.model_filter.get().strip().casefold()
         matches = tuple(model for model in self._model_ids if query in model.casefold())
         self.model_entry.configure(values=matches)
-        self._show_catalog_message("catalog_loaded" if matches else "catalog_no_match")
+        missing = "catalog_no_match_partial" if self._catalog_partial else "catalog_no_match"
+        self._show_catalog_message("catalog_loaded" if matches else missing)
 
     def _load_models(self):
         if self._busy() or self.mode.get() != "manual":
@@ -1206,10 +1262,7 @@ class DoctorWindow:
         self._update_launcher()
 
     def _choose_shortcut(self, _event):
-        if not self._busy():
-            self.mode.set("file")
-            self._update_mode()
-            self._choose_file()
+        self._choose_file()
         return "break"
 
     def _choose_file(self):
@@ -1219,9 +1272,12 @@ class DoctorWindow:
             parent=self.root, title=self.t["choose"], filetypes=[("JSON", "*.json")],
         )
         if selected:
-            if selected != self.path:
-                self._invalidate_catalog()
-                self._status(Diagnosis("idle"))
+            if self.mode.get() != "file":
+                self.mode.set("file")
+                self._update_mode()
+            # The same file may have been edited since the last check.
+            self._invalidate_catalog()
+            self._status(Diagnosis("idle"))
             self.path = selected
             self.file_state.set(self.t["chosen"])
 
@@ -1229,8 +1285,25 @@ class DoctorWindow:
         self._start()
         return "break"
 
+    def _copy_result(self):
+        """Copy fixed texts only: no address, port, path or model name."""
+        http, listed, model, hint = result_text(
+            replace(self._shown_diagnosis, similar_model=None), self.context, self.lang)
+        colon = " : " if self.lang == "fr" else ": "
+        lines = [f"Local AI Doctor {__version__} ({CONTEXT_NAMES.get(self.context, self.t['other_context'])})"]
+        lines += [self.t[key] + colon + value for key, value in (("http", http), ("listed", listed), ("match", model))]
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append("\n".join((*lines, hint)))
+        except Exception:  # Tk reports a clipboard held by another program as TclError.
+            self.copy_state.set(self.t["copy_failed"])
+        else:
+            self.copy_state.set(self.t["copied"])
+
     def _status(self, diagnosis):
         self._shown_diagnosis = diagnosis
+        self.copy_state.set("")
+        self.copy_button.configure(state="disabled" if diagnosis.status in ("idle", "checking") else "normal")
         for variable, value in zip(self.outputs, result_text(diagnosis, self.context, self.lang)):
             variable.set(value)
 
@@ -1263,6 +1336,8 @@ class DoctorWindow:
                 self._status(Diagnosis("idle"))
             self._diagnosis_revision = None
             self._update_mode()
+            if self.show_result is not None:
+                self.show_result()
 
 
 def open_window(root, ui, context, lang, **options):
@@ -1283,32 +1358,56 @@ def open_window(root, ui, context, lang, **options):
     def resize(_event=None):
         area.configure(scrollregion=(0, 0, content.winfo_reqwidth(), content.winfo_reqheight()))
 
-    def wheel(event):
-        # A closed list already uses the wheel to change its value.
-        if not fits() and event.widget.winfo_class() != "TCombobox":
-            area.yview_scroll(-1 if event.delta > 0 else 1, "units")
+    turned = 0
+    notch = 1 if sys.platform == "darwin" else 120
 
-    def reveal(event):
-        """Follow keyboard focus to a control outside the visible part."""
-        if fits() or not str(event.widget).startswith(str(content) + "."):
-            return
+    def wheel(event):
+        # Touchpads send many small steps: add them up to whole notches.
+        nonlocal turned
+        if not fits():
+            turned += event.delta
+            notches = int(turned / notch)
+            turned -= notches * notch
+            if notches:
+                area.yview_scroll(-notches, "units")
+        # On a closed list, "break" also prevents the wheel from silently changing its value.
+        return "break"
+
+    def show(widget):
         # The view moves in 40-pixel steps: half a step keeps the whole control visible.
-        top = event.widget.winfo_rooty() - content.winfo_rooty() - 20
-        bottom, shown = top + event.widget.winfo_height() + 40, area.canvasy(0)
+        top = widget.winfo_rooty() - content.winfo_rooty() - 20
+        bottom, shown = top + widget.winfo_height() + 40, area.canvasy(0)
         if top < shown:
             area.yview_moveto(top / content.winfo_reqheight())
         elif bottom > shown + area.winfo_height():
             area.yview_moveto((bottom - area.winfo_height()) / content.winfo_reqheight())
 
+    def reveal(event):
+        """Follow keyboard focus to a control outside the visible part."""
+        if not fits() and str(event.widget).startswith(str(content) + "."):
+            show(event.widget)
+
+    def show_result():
+        root.update_idletasks()
+        if not fits():
+            show(window.findings)
+
+    window.show_result = show_result
     content.bind("<Configure>", resize)
     area.bind("<Configure>", lambda event: area.itemconfigure(item, width=event.width))
     root.bind("<MouseWheel>", wheel)
+    for box in (window.language_box, window.preset_box, window.model_entry, window.found_launcher_box):
+        box.bind("<MouseWheel>", wheel)
     root.bind("<FocusIn>", reveal)
     root.update_idletasks()
     # Leave room for the title bar and the taskbar.
     area.configure(width=content.winfo_reqwidth(), yscrollincrement=40,
                    height=min(content.winfo_reqheight(), root.winfo_screenheight() - 90))
     resize()
+    root.update_idletasks()
+    left = max(0, (root.winfo_screenwidth() - root.winfo_reqwidth()) // 2)
+    top = max(0, (root.winfo_screenheight() - root.winfo_reqheight() - 90) // 2)
+    root.geometry(f"+{left}+{top}")
     return window
 
 

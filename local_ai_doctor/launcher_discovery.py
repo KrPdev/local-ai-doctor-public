@@ -83,6 +83,8 @@ def find_launchers(engine: str) -> tuple[str, ...]:
     seen = set()
     results = []
     for path in candidates:
+        if len(path) > 2 and path[0] == path[-1] == '"':
+            path = path[1:-1]  # Some installers quote the registered path; arguments stay refused.
         # App Paths can be user-controlled. Accept only the known filename and
         # validate the complete, literal target; never parse a command or URL.
         if ntpath.basename(path).casefold() != executable.casefold():
@@ -109,9 +111,10 @@ _FOLDER_TIME_BUDGET = 1.5
 # generic START-HERE/SETUP/UPDATE scripts, these are model-specific.
 # https://github.com/simplexai-labs/PolyStrata/blob/main/docs/INSTALL.md
 # https://github.com/Niko1221/Strata/blob/main/docs/AI_SETUP.md
+# GitHub archives add "-main" or a version to the folder name.
 _PROJECT_DIRS = {
-    "PolyStrata": frozenset({"polystrata", "polystrata-main"}),
-    "Strata": frozenset({"strata", "strata-main"}),
+    product: re.compile(product.casefold() + r"(?:-main|-v?[0-9]+(?:\.[0-9]+){0,3})?")
+    for product in ("PolyStrata", "Strata")
 }
 _GENERATED_RUN = re.compile(r"run-([a-z0-9][a-z0-9._-]{0,63})\.bat")
 # Custom wrappers are only name hints for the engine explicitly selected by the user.
@@ -134,6 +137,7 @@ _HIDDEN_OR_UNSAFE = _UNSAFE_ATTRIBUTES | stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_
 class FolderSearchResult(NamedTuple):
     paths: tuple[str, ...]
     status: str
+    refused: bool = False  # A known script exists, but its path holds characters Doctor does not open.
 
 
 def _skip_directory_name(name):
@@ -239,7 +243,7 @@ def _candidate_name(engine, parent, filename):
     context = ntpath.basename(parent).casefold()
     if context == "terminal":
         context = ntpath.basename(ntpath.dirname(parent)).casefold()
-    return context in _PROJECT_DIRS[engine]
+    return _PROJECT_DIRS[engine].fullmatch(context) is not None
 
 
 def find_launchers_in_folder(engine: str, folder: str, *, cancel=None) -> FolderSearchResult:
@@ -260,7 +264,7 @@ def find_launchers_in_folder(engine: str, folder: str, *, cancel=None) -> Folder
     queue = deque([(root, 0)])
     found = []
     fingerprints = set()
-    partial = False
+    partial = refused = False
     entries = directories = 0
 
     def stopped():
@@ -272,7 +276,7 @@ def find_launchers_in_folder(engine: str, folder: str, *, cancel=None) -> Folder
 
     def result(status):
         paths = () if status == "cancelled" else tuple(sorted(found, key=str.casefold))
-        return FolderSearchResult(paths, status)
+        return FolderSearchResult(paths, status, refused)
 
     while queue:
         reason = stopped()
@@ -337,7 +341,8 @@ def find_launchers_in_folder(engine: str, folder: str, *, cancel=None) -> Folder
                         fingerprints.add(key)
                         try:
                             found.append(validate_launcher_path(child))
-                        except LauncherError:
+                        except LauncherError as error:
+                            refused = refused or error.code == "script_name"
                             continue
         except (OSError, ValueError):
             partial = True

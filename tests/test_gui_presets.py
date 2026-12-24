@@ -226,14 +226,16 @@ class GuiPresetsTest(unittest.TestCase):
 
         choose_file("first.json")
         w._status(ok)
-        for path in ("", "first.json"):
+        choose_file("")
+        self.assertEqual([v.get() for v in w.outputs], checked)
+        self.assertEqual(w.path, "first.json")
+        # The same file may have been edited, so its earlier result no longer applies.
+        for path in ("first.json", "second.json"):
             with self.subTest(path=path):
+                w._status(ok)
                 choose_file(path)
-                self.assertEqual([v.get() for v in w.outputs], checked)
-                self.assertEqual(w.path, "first.json")
-        choose_file("second.json")
-        self.assertEqual(w.path, "second.json")
-        self.assertEqual([v.get() for v in w.outputs], idle)
+                self.assertEqual(w.path, path)
+                self.assertEqual([v.get() for v in w.outputs], idle)
 
         w._status(ok)
         w.mode.set("manual")

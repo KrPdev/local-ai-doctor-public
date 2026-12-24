@@ -57,7 +57,7 @@ def _lexical_path(path: str) -> str:
     # Batch files use Windows' registered open operation. Do not pass names
     # with shell syntax to that association, even when they are valid paths.
     if extension in {".cmd", ".bat"} and not all(_SCRIPT_PART.fullmatch(part) for part in parts):
-        raise LauncherError("invalid_path")
+        raise LauncherError("script_name")
     return normal
 
 

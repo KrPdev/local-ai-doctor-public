@@ -9,6 +9,7 @@ import re
 import stat
 from sys import platform as _PLATFORM
 import tempfile
+import time
 from typing import Optional
 from uuid import UUID
 
@@ -30,11 +31,15 @@ _IDENTITY_FIELDS = 6
 
 
 class FavoriteError(Exception):
-    """Fixed status, without filenames, paths or OS exception text."""
+    """Fixed status, without filenames, paths or OS exception text.
 
-    def __init__(self, code: str):
+    A stale favorite also carries its saved path, only for display in the local window.
+    """
+
+    def __init__(self, code: str, *, path: str = ""):
         super().__init__(code)
         self.code = code
+        self.path = path
 
 
 @dataclass(frozen=True)
@@ -308,10 +313,20 @@ def get_favorite(engine: str) -> Optional[FavoriteLauncher]:
     try:
         canonical, identity = _inspect_launcher(favorite.path)
     except FavoriteError:
-        raise FavoriteError("stale") from None
+        raise FavoriteError("stale", path=favorite.path) from None
     if canonical != favorite.path or identity != favorite.identity:
-        raise FavoriteError("stale")
+        raise FavoriteError("stale", path=favorite.path)
     return favorite
+
+
+def _retry_while_locked(action, *args):
+    """An antivirus or indexer can hold the file for a moment; wait at most 0.1 s."""
+    for _ in range(2):
+        try:
+            return action(*args)
+        except PermissionError:
+            time.sleep(0.05)
+    return action(*args)
 
 
 def set_favorite(engine: str, path: str) -> FavoriteLauncher:
@@ -335,7 +350,7 @@ def set_favorite(engine: str, path: str) -> FavoriteLauncher:
             os.fsync(stream.fileno())
         _directory_info(target.parent)
         _file_info(target)
-        os.replace(temp, target)
+        _retry_while_locked(os.replace, temp, target)
         temp = None
     except OSError:
         raise FavoriteError("store_error") from None
@@ -356,7 +371,7 @@ def remove_favorite(engine: str) -> bool:
     try:
         if _file_info(path) is None:
             return False
-        path.unlink()
+        _retry_while_locked(path.unlink)
         return True
     except FileNotFoundError:
         return False

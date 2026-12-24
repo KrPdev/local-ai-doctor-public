@@ -81,11 +81,11 @@ class LauncherTests(unittest.TestCase):
             r"C:\Apps\%VARIABLE%\Launcher.exe", r"C:\Apps\Run!Script.cmd",
             'C:\\Apps\\Quoted"Name.exe', "C:\\Apps\\Bad\nName.exe",
             "C:\\Apps\\Bad\u202eName.exe", "C:\\Apps\\" + "a" * 250 + ".exe",
-            r"C:\Apps & Tools\Start Engine.cmd", r"C:\Apps\Tâches\Start Engine.bat",
         )
-        for path in paths:
+        scripts = (r"C:\Apps & Tools\Start Engine.cmd", r"C:\Apps\Tâches\Start Engine.bat")
+        for path in paths + scripts:
             with self.subTest(path=path):
-                self.assert_rejection(path, "invalid_path")
+                self.assert_rejection(path, "script_name" if path in scripts else "invalid_path")
         self.drive.assert_not_called()
         self.lstat.assert_not_called()
 

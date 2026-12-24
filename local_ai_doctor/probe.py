@@ -289,6 +289,8 @@ def _request_model_list(target, timeout):
     except (ValueError, RecursionError):
         return observed("not_api", "Endpoint did not return a JSON model list.", reason="model_catalog_shape")
     data = payload.get("data") if isinstance(payload, dict) else None
+    if isinstance(payload, dict) and payload.get("object") == "list" and payload.get("data", ()) is None:
+        data = []  # Several Ollama versions send null when no model is installed.
     if not isinstance(data, list):
         return observed("not_api", "Endpoint did not return a JSON model list.", reason="model_catalog_shape")
 
@@ -372,6 +374,8 @@ def inspect_endpoint(endpoint: str, expected_model: str, timeout: float = 1.5) -
     # An exact observed match establishes presence. Do not infer absence from rows we could not interpret.
     if reply.incomplete:
         return observed("not_api", "The model list contains unrecognized entries.", reason="model_catalog_incomplete")
+    if not reply.models:
+        return observed("model_missing", "The model list is empty.", reason="model_catalog_empty")
     return observed("model_missing", "The expected model was not listed.", models=visible,
                     similar_model=_similar_model(expected_model, reply.models))
 
